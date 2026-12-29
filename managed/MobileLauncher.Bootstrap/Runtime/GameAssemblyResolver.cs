@@ -9,6 +9,9 @@ public sealed class GameAssemblyResolver : IDisposable
     public static string BundledCompatibilityDirectory => Path.Combine(AppContext.BaseDirectory,
         Environment.Version.Major == 11 && Environment.Is64BitProcess ? "MonoMod.Android11" : "MonoMod.Android");
 
+    private static readonly bool LogResolution =
+        Environment.GetEnvironmentVariable("TML_LOG_ASSEMBLY_RESOLUTION") == "1";
+
     private readonly GameAssemblyLookup _lookup;
 
     public GameAssemblyResolver(string assemblyDirectory, string? compatibilityDirectory = null)
@@ -19,7 +22,7 @@ public sealed class GameAssemblyResolver : IDisposable
     }
 
     private Assembly? OnResolving(AssemblyLoadContext context, AssemblyName requestedAssembly) =>
-        _lookup.Load(context, requestedAssembly, logResolution: true);
+        _lookup.Load(context, requestedAssembly, logResolution: LogResolution);
 
     private Assembly? OnAssemblyResolve(object? sender, ResolveEventArgs args) =>
         OnResolving(AssemblyLoadContext.Default, new AssemblyName(args.Name));

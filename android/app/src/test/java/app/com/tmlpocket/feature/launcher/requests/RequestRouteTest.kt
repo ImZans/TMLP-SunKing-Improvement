@@ -12,6 +12,7 @@ class RequestRouteTest {
             "workshop.query" to RequestRoute.CATALOG,
             "mods.configs.read" to RequestRoute.FILES,
             "controls.packs.preview" to RequestRoute.FILES,
+            "plugins.list" to RequestRoute.DETAILS,
             "store.status" to RequestRoute.DETAILS,
             "cancel" to RequestRoute.SESSION,
             "retry" to RequestRoute.SESSION,
@@ -27,17 +28,16 @@ class RequestRouteTest {
         }
     }
 
-    @Test fun deckPreflightAndGameLaunchShareTheStoppedGameBoundary() {
-        for (name in listOf("store.deck.prepare", "store.deck.manage", "store.deck.check", "launch.check")) {
-            assertEquals(name, RequestRoute.SERIALIZED, requestRoute(name))
-            assertTrue(name, requiresStoppedGame(name))
-        }
+    @Test fun gameLaunchSharesTheStoppedGameBoundary() {
+        assertEquals(RequestRoute.SERIALIZED, requestRoute("launch.check"))
+        assertTrue(requiresStoppedGame("launch.check"))
     }
 
     @Test fun storageChangesCannotBypassTheStoppedGameCheck() {
         for (name in listOf(
             "backups.restore", "backups.exportCurrent", "instances.delete", "saves.manage", "gameConfig.reset",
-            "versions.uninstall", "terraria.mobile.convert", "mods.delete", "storage.enable", "patches.toggle",
+            "versions.uninstall", "terraria.mobile.convert", "mods.delete", "storage.enable",
+            "patches.toggle", "plugins.toggle", "plugins.setDevMode",
         )) {
             assertEquals(name, RequestRoute.SERIALIZED, requestRoute(name))
             assertTrue(name, requiresStoppedGame(name))

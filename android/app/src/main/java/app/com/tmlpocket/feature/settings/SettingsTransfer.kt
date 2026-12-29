@@ -34,7 +34,7 @@ internal object SettingsTransfer {
     private val customProfiles = listOf(
         PerfCustomConfig.KEY_CPU, PerfCustomConfig.KEY_ADPF, PerfCustomConfig.KEY_THERMAL, PerfCustomConfig.KEY_GC,
     )
-    private val FRAME_RATE_CAPS = setOf(60, 120, 0)
+    private val FRAME_RATE_CAPS = setOf(30, 45, 60, 120, 0)
     private val UPSCALE_FILTERS = setOf("smooth", "crisp", "cas")
     private val MEMORY_MODES = setOf("default", "balanced", "aggressive")
 

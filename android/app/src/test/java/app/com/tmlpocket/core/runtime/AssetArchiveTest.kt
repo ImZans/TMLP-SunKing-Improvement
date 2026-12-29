@@ -123,7 +123,7 @@ class AssetArchiveTest {
         assertEquals("tml", resolveLauncherThemeStyle(null))
         assertEquals("tml", resolveLauncherThemeStyle(""))
         assertEquals("tml", resolveLauncherThemeStyle("unknown"))
-        assertEquals("liquid", resolveLauncherThemeStyle("liquid"))
+        assertEquals("tml", resolveLauncherThemeStyle("liquid"))
         assertEquals("tml", resolveLauncherThemeStyle("tml"))
         assertEquals("default", resolveLauncherThemeStyle("default"))
     }
@@ -148,16 +148,6 @@ class AssetArchiveTest {
         assertTrue(text.contains("Download .NET {version}"))
         assertTrue(text.contains("Remove animation"))
         assertTrue(text.contains("Restored original loading animation"))
-    }
-
-    @Test
-    fun tmlApiXzDecodesJsonObject() {
-        val apiXz = File(appDir(), "src/main/assets/tml-api.json.xz")
-        assertTrue("Missing tml-api.json.xz", apiXz.isFile)
-        val text = XZInputStream(BufferedInputStream(apiXz.inputStream())).bufferedReader(Charsets.UTF_8).use {
-            it.readText()
-        }
-        assertTrue(text.startsWith("{") && text.endsWith("}") && text.length > 10_000)
     }
 
     @Test

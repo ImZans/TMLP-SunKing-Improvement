@@ -39,6 +39,23 @@ internal fun handlePreferenceAction(action: String, ui: LauncherUi, rustCfg: Rus
         action == "settings.toggleAdvanced" -> rustCfg.advancedSettingsExpanded = !rustCfg.advancedSettingsExpanded
         action == "settings.toggleStoragePaths" -> rustCfg.storagePathsExpanded = !rustCfg.storagePathsExpanded
         action == "settings.togglePatches" -> rustCfg.patchesExpanded = !rustCfg.patchesExpanded
+        action == "settings.togglePlugins" -> {
+            rustCfg.pluginsExpanded = !rustCfg.pluginsExpanded
+            if (rustCfg.pluginsExpanded && rustCfg.pluginsCatalog == null) {
+                rustCfg.refreshPlugins(ui)
+            }
+        }
+        action == "plugins.refresh" -> rustCfg.refreshPlugins(ui)
+        action.startsWith("plugins.devMode:") -> {
+            rustCfg.setPluginDevMode(ui, action.removePrefix("plugins.devMode:") == "1")
+        }
+        action.startsWith("plugins.toggle:") -> {
+            val rest = action.removePrefix("plugins.toggle:")
+            val eq = rest.lastIndexOf('=')
+            if (eq > 0) {
+                rustCfg.togglePlugin(ui, rest.substring(0, eq), rest.substring(eq + 1) == "1")
+            }
+        }
         action.startsWith("settings.applyRamRec:") -> {
             val rest = action.removePrefix("settings.applyRamRec:")
             val sep = rest.indexOf('|')

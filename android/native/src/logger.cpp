@@ -52,17 +52,28 @@ void* read_stream(void* argument) {
         const auto count = read(reader.fd, buffer, sizeof(buffer));
         if (count < 0 && errno == EINTR) continue;
         if (count <= 0) break;
+        ssize_t chunk_start = 0;
         for (ssize_t i = 0; i < count; ++i) {
             const auto value = buffer[i];
-            if (value == '\n') emit();
-            else {
-                // Split before the next UTF-8 character, not within one.
-                if (line.size() >= 3000 &&
-                    (static_cast<unsigned char>(value) & 0xc0) != 0x80) emit();
-                line += value == '\0' ? '?' : value;
-                // Also bound malformed input containing only continuation bytes.
-                if (line.size() >= 3500) emit();
+            if (value == '\n' || value == '\0' || line.size() + static_cast<size_t>(i - chunk_start) >= 3000) {
+                if (i > chunk_start) {
+                    line.append(buffer + chunk_start, static_cast<size_t>(i - chunk_start));
+                }
+                if (value == '\n') {
+                    emit();
+                } else {
+                    // Split before the next UTF-8 character, not within one.
+                    if (line.size() >= 3000 &&
+                        (static_cast<unsigned char>(value) & 0xc0) != 0x80) emit();
+                    line += value == '\0' ? '?' : value;
+                    // Also bound malformed input containing only continuation bytes.
+                    if (line.size() >= 3500) emit();
+                }
+                chunk_start = i + 1;
             }
+        }
+        if (count > chunk_start) {
+            line.append(buffer + chunk_start, static_cast<size_t>(count - chunk_start));
         }
     }
     emit();
@@ -90,7 +101,7 @@ void redirect_stream(FILE* stream, int target, int priority) {
     if (dup2(descriptors[1], target) < 0) {
         mobile_launcher::log_warn("Could not redirect native log stream");
     } else {
-        setvbuf(stream, nullptr, _IONBF, 0);
+        setvbuf(stream, nullptr, _IOLBF, 4096);
     }
     close(descriptors[1]);
 }
@@ -120,7 +131,7 @@ void mobile_launcher::append_game_log(const char* source, const char* message) {
         rename(game_log_path.c_str(), (game_log_path + ".1").c_str());
         game_log = fopen(game_log_path.c_str(), "we");
         if (!game_log) return;
-        setvbuf(game_log, nullptr, _IOLBF, 0);
+        setvbuf(game_log, nullptr, _IOFBF, 8192);
         game_log_bytes = 0;
         game_log_last_flush_ms = 0;
     }
@@ -157,8 +168,8 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeStartGameLog(JNIEnv* en
                 render_device_bytes = ftell(render_device_log);
             }
         }
-        // Keep completed records readable if the game exits without closing the stream.
-        if (game_log) setvbuf(game_log, nullptr, _IOLBF, 0);
+        // Batch ordinary log lines in an 8 KiB buffer and rely on the 250 ms / urgent flush above.
+        if (game_log) setvbuf(game_log, nullptr, _IOFBF, 8192);
         game_log_bytes = game_log ? ftell(game_log) : 0;
         if (game_log_bytes < 0) game_log_bytes = 0;
         game_log_last_flush_ms = 0;

@@ -28,7 +28,6 @@ import app.com.tmlpocket.feature.installation.platform.MobileConversionProfile
 import app.com.tmlpocket.feature.installation.platform.MobileTerrariaPackage
 import app.com.tmlpocket.feature.installation.platform.androidSaveBackups
 import app.com.tmlpocket.feature.launcher.requests.RequestRoute
-import app.com.tmlpocket.feature.launcher.requests.checkDeckLaunch
 import app.com.tmlpocket.feature.launcher.requests.requestRoute
 import app.com.tmlpocket.feature.launcher.requests.requiresStoppedGame
 import app.com.tmlpocket.feature.launcher.requests.runBackup
@@ -39,6 +38,7 @@ import app.com.tmlpocket.feature.mods.ModRepository
 import app.com.tmlpocket.feature.mods.ModRepository.Companion.strings
 import app.com.tmlpocket.feature.mods.WorkshopContentInstaller
 import app.com.tmlpocket.feature.patches.PatchRepository
+import app.com.tmlpocket.feature.plugins.PluginRepository
 import app.com.tmlpocket.feature.releases.TmlRelease
 import app.com.tmlpocket.feature.releases.TmlReleaseClient
 import app.com.tmlpocket.feature.releases.TmlReleaseSource
@@ -99,6 +99,7 @@ internal class LauncherController(private val context: Context) {
     private fun currentInstallation() = installer.installation(instances.versionId())
     private var migratedTouchMod: File? = null
     private val patches = PatchRepository(context)
+    private val plugins by lazy { PluginRepository.create(context) }
     @Volatile private var cachedReleaseSource: TmlReleaseSource? = null
     private val releaseSource get() = cachedReleaseSource ?: context.regionalReleaseSource().also { cachedReleaseSource = it }
     private val client get() = TmlReleaseClient(releaseSource)
@@ -361,7 +362,7 @@ internal class LauncherController(private val context: Context) {
             .put("renderers", rendererOptionsJson())
             .put("rendererPlugins", rendererPluginsCatalogJson(preferences))
             .put("deviceTotalRamMiB", deviceTotalRamMiB)
-            .put("discordPresenceAvailable", app.com.tmlpocket.BuildConfig.DISCORD_APP_ID != 0L)
+            .put("discordPresenceAvailable", false)
             .put("deviceInfo", deviceInfoJson(memInfo))
             .put("systemMemory", systemMemoryJson(memInfo))
             .put("protocol", 1)
@@ -586,7 +587,8 @@ internal class LauncherController(private val context: Context) {
             "logs",
             "storage",
             "terraria.mobile.inspect",
-            "controls.art" -> {
+            "controls.art",
+            "plugins.list" -> {
                 if (!closed)
                     detailsWorker.execute {
                         val result = runCatching {
@@ -600,6 +602,7 @@ internal class LauncherController(private val context: Context) {
                                 }
                                 "terraria.mobile.inspect" -> MobileTerrariaPackage.inspect(context, installer)
                                     .put("targetTml", MobileTerrariaPackage.TARGET_TML)
+                                "plugins.list" -> plugins.toJson(patches.list())
                                 else -> error("Unsupported details request")
                             }
                         }
@@ -1019,6 +1022,7 @@ internal class LauncherController(private val context: Context) {
             "mods", "textures", "packs" -> runMod(name, params, { mods }, gameStorage, ::gameRunning)
             "instances", "versions", "terraria" -> changeInstallation(name, params, cancelled)
             "patches" -> changePatch(name, params, cancelled)
+            "plugins" -> changePlugin(name, params, cancelled)
             else -> runSystemOperation(name, params, cancelled)
         }
 
@@ -1143,6 +1147,25 @@ internal class LauncherController(private val context: Context) {
             else -> error("Unknown launcher action: $name")
         }
 
+    private fun changePlugin(name: String, params: JSONObject, cancelled: () -> Boolean): Any =
+        when (name) {
+            "plugins.toggle" -> {
+                val id = params.getString("id")
+                val enabled = params.getBoolean("enabled")
+                if (id.startsWith("code:")) {
+                    changePatch("patches.toggle", params, cancelled)
+                } else {
+                    plugins.setEnabled(id, enabled)
+                }
+                plugins.toJson(patches.list())
+            }
+            "plugins.setDevMode" -> {
+                plugins.setDeveloperMode(params.getBoolean("enabled"))
+                plugins.toJson(patches.list())
+            }
+            else -> error("Unknown launcher action: $name")
+        }
+
     private fun runSystemOperation(name: String, params: JSONObject, cancelled: () -> Boolean): Any? =
         when (name) {
             "runtime.download10" -> {
@@ -1168,29 +1191,11 @@ internal class LauncherController(private val context: Context) {
                 modDevelopment.install(context.cacheDir, cancelled, ::progress)
                 true
             }
-            "store.deck.manage" -> true
-            "store.deck.prepare" -> {
-                checkDownloadNetwork()
-                instances.activeId()
-            }
-            "store.deck.check" -> {
-                val same = params.getString("instance") == instances.activeId()
-                if (same) installer.discoverSteamGames(cancelled)
-                checkDeckLaunch(
-                    sameInstance = same,
-                    installation = ::currentInstallation,
-                    packages = { packageStatus(useCache = false) },
-                    hasRuntime = { AssetBootstrap.anyRuntimeAvailable(context) },
-                )
-            }
             "store.gog.auth",
             "store.gog.login",
             "store.gog.logout" ->
                 stores.request(name.removePrefix("store."), params, cancelled, ::progress)
-            "state", "refresh" -> {
-                if (app.com.tmlpocket.BuildConfig.DECK_POCKET && !gameRunning()) installer.discoverSteamGames(cancelled)
-                null
-            }
+            "state", "refresh" -> null
             "storage.enable" -> {
                 progress("Preparing the shared game folder…", -1)
                 gameStorage.enableShared(cancelled, ::gameAndServerStopped)
@@ -1820,7 +1825,7 @@ internal class LauncherController(private val context: Context) {
             .put("patches", patches.list())
             .put("engineEffects", EngineEffectsConfig.read(userData, recommendedEngineTier()))
             .put("appVersion", app.com.tmlpocket.BuildConfig.VERSION_NAME)
-            .put("discordPresenceAvailable", app.com.tmlpocket.BuildConfig.DISCORD_APP_ID != 0L)
+            .put("discordPresenceAvailable", false)
         return state to (prefsVersion to preferences)
     }
 

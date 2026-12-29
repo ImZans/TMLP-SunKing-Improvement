@@ -89,6 +89,26 @@ class GameRuntimeHeapLimitTest {
     }
 
     @Test
+    fun resolveShaderLowPrecisionDefaultsOnForLowEndGlesOnly() {
+        assertTrue(GameRuntime.resolveShaderLowPrecision(null, supportsAstc = true, isVulkanDirect = false, recommendedTier = "low"))
+        assertFalse(GameRuntime.resolveShaderLowPrecision(null, supportsAstc = true, isVulkanDirect = false, recommendedTier = "mid"))
+        assertFalse(GameRuntime.resolveShaderLowPrecision(false, supportsAstc = true, isVulkanDirect = false, recommendedTier = "low"))
+        assertTrue(GameRuntime.resolveShaderLowPrecision(true, supportsAstc = true, isVulkanDirect = false, recommendedTier = "high"))
+        assertFalse(GameRuntime.resolveShaderLowPrecision(true, supportsAstc = true, isVulkanDirect = true, recommendedTier = "low"))
+        assertFalse(GameRuntime.resolveShaderLowPrecision(true, supportsAstc = false, isVulkanDirect = false, recommendedTier = "low"))
+    }
+
+    @Test
+    fun resolveTieredPgoDisablesDynamicPgoOnLowEndAndFourGbDevices() {
+        assertFalse(GameRuntime.resolveTieredPgo("low", 6144L, is64Bit = true))
+        assertFalse(GameRuntime.resolveTieredPgo("mid", 3600L, is64Bit = true))
+        assertFalse(GameRuntime.resolveTieredPgo("mid", 4096L, is64Bit = true))
+        assertFalse(GameRuntime.resolveTieredPgo("high", 8192L, is64Bit = false))
+        assertTrue(GameRuntime.resolveTieredPgo("mid", 6144L, is64Bit = true))
+        assertTrue(GameRuntime.resolveTieredPgo("high", 8192L, is64Bit = true))
+    }
+
+    @Test
     fun cleanOrphanAstcFilesDeletesOnlyTa4AndTa8() {
         val dir = temp.newFolder("astc-6x6-v1")
         val keep = File(dir, "128x128-0123456789abcdef0123456789abcdef.ta6").apply { writeBytes(byteArrayOf(1)) }

@@ -40,10 +40,18 @@ internal static class RuntimeLogging
                     options: FileOptions.Asynchronous);
                 var fileWriter = new StreamWriter(fileStream, new UTF8Encoding(false))
                 {
-                    AutoFlush = true
+                    AutoFlush = false
                 };
-                Console.SetOut(new TeeTextWriter(output, fileWriter));
-                Console.SetError(new TeeTextWriter(error, fileWriter));
+                var flushState = new FlushThrottle();
+                Console.SetOut(new TeeTextWriter(output, fileWriter, flushState, urgent: false));
+                Console.SetError(new TeeTextWriter(error, fileWriter, flushState, urgent: true));
+                AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+                {
+                    lock (Sync)
+                    {
+                        try { fileWriter.Flush(); } catch { }
+                    }
+                };
                 AppDomain.CurrentDomain.UnhandledException += (_, eventArgs) =>
                     Console.Error.WriteLine(
                         $"[dotnet] UnhandledException terminating={eventArgs.IsTerminating}:\n{eventArgs.ExceptionObject}");
@@ -100,7 +108,22 @@ internal static class RuntimeLogging
         exception is SocketException or ObjectDisposedException ||
         (exception is IOException io && io.InnerException is SocketException or ObjectDisposedException);
 
-    private sealed class TeeTextWriter(TextWriter consoleWriter, TextWriter fileWriter) : TextWriter
+    private sealed class FlushThrottle
+    {
+        private long _lastFlushMs;
+
+        public void MaybeFlush(TextWriter fileWriter, bool urgent)
+        {
+            long now = Environment.TickCount64;
+            if (urgent || now - _lastFlushMs >= 250 || now < _lastFlushMs)
+            {
+                fileWriter.Flush();
+                _lastFlushMs = now;
+            }
+        }
+    }
+
+    private sealed class TeeTextWriter(TextWriter consoleWriter, TextWriter fileWriter, FlushThrottle flushState, bool urgent) : TextWriter
     {
         public override Encoding Encoding => Encoding.UTF8;
 
@@ -110,6 +133,7 @@ internal static class RuntimeLogging
             {
                 consoleWriter.Write(value);
                 fileWriter.Write(value);
+                if (value == '\n') flushState.MaybeFlush(fileWriter, urgent);
             }
         }
 
@@ -128,6 +152,7 @@ internal static class RuntimeLogging
             {
                 consoleWriter.WriteLine(value);
                 fileWriter.WriteLine(value);
+                flushState.MaybeFlush(fileWriter, urgent);
             }
         }
 

@@ -2,6 +2,9 @@ package app.com.tmlpocket.feature.launcher.ui
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.Process
+import app.com.tmlpocket.core.config.EngineEffectsConfig
+import app.com.tmlpocket.core.runtime.GameRuntime
 import org.json.JSONObject
 import java.util.Locale
 
@@ -44,7 +47,24 @@ internal fun evaluateLowRam(context: Context, snapshot: JSONObject, args: JSONOb
     val mib = memory.totalMem / (1024 * 1024)
     if (mib !in 1L..4608L) return null
     val prefs = snapshot.optJSONObject("preferences") ?: JSONObject()
-    if (prefs.optString("rendererPlugin", "native") !in setOf("native", "vulkan") || prefs.optBoolean("textureMemorySaving")) return null
+    val renderer = prefs.optString("rendererPlugin", "native")
+    val supportsAstc = renderer in setOf("native", "vulkan")
+    if (!supportsAstc) return null
+    val recommendedTier = EngineEffectsConfig.recommendTier(
+        soc = EngineEffectsConfig.currentSocName(),
+        gpu = EngineEffectsConfig.readCachedGpuRenderer(context),
+        cpuCores = Runtime.getRuntime().availableProcessors(),
+        totalRamMiB = mib,
+        is64Bit = Process.is64Bit(),
+    )
+    val effectiveAstc = GameRuntime.resolveTextureMemorySaving(
+        preferences = prefs,
+        supportsAstc = true,
+        recommendedTier = recommendedTier,
+        totalRamMiB = mib,
+        is64Bit = Process.is64Bit(),
+    ).enabled
+    if (effectiveAstc) return null
     val enabled = snapshot.optJSONArray("mods").objects().filter { it.optBoolean("enabled") && !it.optBoolean("builtin") }
     val heavy = enabled.filter { it.optString("id").lowercase() in heavyMods }
     if (heavy.isEmpty() && enabled.size < 8) return null

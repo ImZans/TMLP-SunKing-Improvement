@@ -4,12 +4,6 @@ using MobileLauncher.Bootstrap.Platform;
 using MobileLauncher.Bootstrap.Runtime;
 using MobileLauncher.Host;
 
-if (Environment.GetEnvironmentVariable("TML_STUDIO_ANALYSIS") == "1" && args.Length == 3)
-{
-    using var resolver = new GameAssemblyResolver(args[0]);
-    return EditorLanguage.Run(args[0], args[1], args[2]);
-}
-
 if (Environment.GetEnvironmentVariable("TML_STUDIO_BUILD") == "1" && args.Length == 5)
 {
     using var compilerResolver = new GameAssemblyResolver(args[0], GameAssemblyResolver.BundledCompatibilityDirectory);

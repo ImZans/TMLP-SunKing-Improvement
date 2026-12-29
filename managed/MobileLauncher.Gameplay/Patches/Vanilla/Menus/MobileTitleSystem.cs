@@ -85,37 +85,50 @@ public class MobileTitleSystem : MobileSystem
 		cursor.Emit(OpCodes.Ret);
 	}
 
+	private static string cachedVersionText;
+	private static ReLogic.Graphics.DynamicSpriteFont cachedVersionFont;
+	private static Vector2 cachedVersionSize;
+	private static Vector2 cachedSupportSize;
+
 	private static void DrawLauncherVersions()
 	{
 		if (!Main.gameMenu || Main.spriteBatch == null) return;
 
-		string launcherVersion = Environment.GetEnvironmentVariable("TML_LAUNCHER_VERSION") ?? "";
-		int separator = launcherVersion.IndexOf(':');
-		if (separator >= 0) launcherVersion = launcherVersion[..separator];
-		launcherVersion = launcherVersion.Trim().TrimStart('v', 'V');
-		string launcherName = launcherVersion.Length == 0
-			? "tML Pocket Launcher"
-			: $"tML Pocket Launcher v{launcherVersion}";
+		if (cachedVersionText == null)
+		{
+			string launcherVersion = Environment.GetEnvironmentVariable("TML_LAUNCHER_VERSION") ?? "";
+			int separator = launcherVersion.IndexOf(':');
+			if (separator >= 0) launcherVersion = launcherVersion[..separator];
+			launcherVersion = launcherVersion.Trim().TrimStart('v', 'V');
+			string launcherName = launcherVersion.Length == 0
+				? "TMLP SunKing"
+				: $"TMLP SunKing v{launcherVersion}";
 
-		Type loader = typeof(Main).Assembly.GetType("Terraria.ModLoader.ModLoader", false);
-		string loaderVersion = loader == null ? "" : ReadStaticText(loader, "versionedName");
-		if (string.IsNullOrWhiteSpace(loaderVersion)) loaderVersion = "tModLoader";
-		string terrariaVersion = ReadStaticText(typeof(Main), "versionNumber");
+			Type loader = typeof(Main).Assembly.GetType("Terraria.ModLoader.ModLoader", false);
+			string loaderVersion = loader == null ? "" : ReadStaticText(loader, "versionedName");
+			if (string.IsNullOrWhiteSpace(loaderVersion)) loaderVersion = "tModLoader";
+			string terrariaVersion = ReadStaticText(typeof(Main), "versionNumber");
 
-		string text = launcherName + Environment.NewLine + loaderVersion;
-		if (!string.IsNullOrWhiteSpace(terrariaVersion))
-			text += Environment.NewLine + Environment.NewLine + "Terraria " + terrariaVersion;
+			string built = launcherName + Environment.NewLine + loaderVersion;
+			if (!string.IsNullOrWhiteSpace(terrariaVersion))
+				built += Environment.NewLine + Environment.NewLine + "Terraria " + terrariaVersion;
+			cachedVersionText = built;
+		}
 
 		var font = FontAssets.MouseText.Value;
-		Vector2 size = font.MeasureString(text);
-		var position = new Vector2(10f, Math.Max(0f, Main.screenHeight - size.Y - 2f));
-		Main.spriteBatch.DrawString(font, text, position, Color.White * 0.65f, 0f, Vector2.Zero, 1f, SpriteEffects.None, 0f);
-
 		const string supportText = "ifdian.net/a/FireworkSky";
-		Vector2 supportSize = font.MeasureString(supportText);
-		var supportPosition = new Vector2(10f, Math.Max(0f, position.Y - supportSize.Y - 5f));
+		if (!ReferenceEquals(cachedVersionFont, font))
+		{
+			cachedVersionFont = font;
+			cachedVersionSize = font.MeasureString(cachedVersionText);
+			cachedSupportSize = font.MeasureString(supportText);
+		}
+		var position = new Vector2(10f, Math.Max(0f, Main.screenHeight - cachedVersionSize.Y - 2f));
+		Main.spriteBatch.DrawString(font, cachedVersionText, position, Color.White * 0.65f, 0f, Vector2.Zero, 1f, SpriteEffects.None, 0f);
+
+		var supportPosition = new Vector2(10f, Math.Max(0f, position.Y - cachedSupportSize.Y - 5f));
 		var supportBounds = new Rectangle((int)supportPosition.X, (int)supportPosition.Y,
-			(int)Math.Ceiling(supportSize.X), (int)Math.Ceiling(supportSize.Y));
+			(int)Math.Ceiling(cachedSupportSize.X), (int)Math.Ceiling(cachedSupportSize.Y));
 		bool supportHovered = supportBounds.Contains(Main.mouseX, Main.mouseY);
 		Main.spriteBatch.DrawString(font, supportText, supportPosition,
 			supportHovered ? Color.LightSkyBlue * 0.9f : Color.White * 0.65f,

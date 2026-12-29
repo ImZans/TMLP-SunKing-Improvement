@@ -54,7 +54,6 @@ import app.com.tmlpocket.BuildConfig
 import app.com.tmlpocket.R
 import app.com.tmlpocket.feature.files.FileBrowserAccess
 import app.com.tmlpocket.feature.game.GameActivity
-import app.com.tmlpocket.feature.stores.deck.SteamOnlineInstall
 import app.com.tmlpocket.feature.game.GameCrashReports
 import app.com.tmlpocket.feature.game.GameHostActivity
 import app.com.tmlpocket.feature.game.GameLayoutEditor
@@ -81,8 +80,6 @@ import app.com.tmlpocket.feature.mods.ModRepository.Companion.strings
 import app.com.tmlpocket.feature.releases.LauncherRelease
 import app.com.tmlpocket.feature.settings.LauncherSettings
 import app.com.tmlpocket.feature.settings.hideSystemMousePointer
-import app.com.tmlpocket.feature.stores.GogLoginActivity
-import dev.tmod.studio.StudioActivity
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CancellableContinuation
@@ -127,13 +124,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var controller: LauncherController
     private lateinit var ui: LauncherUi
     private val requests = mutableMapOf<String, CancellableContinuation<Any>>()
-    private var gogRequestId: String? = null
-    private var wallpaperRequestId: String? = null
-    private val wallpaper by lazy { WallpaperVideo(applicationContext) }
-    private val wallpaperWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val gameStorage by lazy { GameStorage(applicationContext) }
     private var hadFileAccess = false
-    private val deck = DeckLauncher(this)
     private var launchPending = false
     private var returningFromGame = false
     private var launchMusicPlayer: LoadingMusicPlayer? = null
@@ -176,9 +168,6 @@ class MainActivity : ComponentActivity() {
     }
     private val modProjectTreePicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null && ::rustStore.isInitialized) rustStore.importModProjectTree(ui, uri)
-    }
-    private val studioLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (::rustStore.isInitialized && ui.page == "mod-projects") rustStore.reloadModProjects(ui)
     }
     private val loadingAnimPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && ::rustCfg.isInitialized) importLoadingArtworkFromRust(uri, background = false)
@@ -270,8 +259,8 @@ class MainActivity : ComponentActivity() {
         applyOrientation()
         noticeAccepted = controller.settings.hasAcceptedNotice()
         ui = LauncherUi(this, session, ::request)
-        ui.openSteam = { deck.open(ui) }
-        ui.manageSteam = { deck.manage(ui) }
+        ui.openSteam = { ui.notice = "Steam client support was removed in SunKing Lite (Terraria Mobile edition)." }
+        ui.manageSteam = { ui.notice = "Steam client support was removed in SunKing Lite (Terraria Mobile edition)." }
         rustLib = RustLibraryState(this, lifecycleScope) { tid, w, h, rgba ->
             rustView?.uploadThumb(tid, w, h, rgba)
         }
@@ -288,7 +277,7 @@ class MainActivity : ComponentActivity() {
         val root = FrameLayout(this)
         val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         if (RustUiBridge.isLoaded) {
-            val rv = RustLauncherView(this, ::handleRustUiAction, ::onWallpaperFailure) {
+            val rv = RustLauncherView(this, ::handleRustUiAction) {
                 if (::rustLib.isInitialized) rustLib.resetThumbCache()
                 if (::rustCfg.isInitialized) {
                     rustCfg.resetThumbCache()
@@ -509,18 +498,6 @@ class MainActivity : ComponentActivity() {
 
     private fun startRustUiSync() {
         if (!RustUiBridge.isLoaded) return
-        lifecycleScope.launch {
-            // Replacing the file while already in video mode must also refresh the decoder.
-            snapshotFlow {
-                Triple(noticeAccepted && ui.preferences.optString("background") == "video",
-                    ui.wallpaperVersion, ui.preferences.optBoolean("wallpaperVideoAudio", false))
-            }.collectLatest { (enabled, _, audio) ->
-                val file = if (enabled) withContext(Dispatchers.IO) { wallpaper.currentFile() } else null
-                rustView?.setWallpaper(file, audio)
-                if (enabled && file == null && !rustCfg.wallpaperVideoBusy)
-                    ui.notify("Background video not found. Select it again.")
-            }
-        }
         lifecycleScope.launch {
             snapshotFlow {
                 val st = ui.state
@@ -789,32 +766,6 @@ class MainActivity : ComponentActivity() {
             ui.save("background", "custom")
             if (previous != null && previous != uri.toString()) {
                 runCatching { contentResolver.releasePersistableUriPermission(Uri.parse(previous), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            }
-        }
-    }
-
-    private fun onWallpaperFailure(file: File) {
-        if (!isDestroyed && !isFinishing && ui.preferences.optString("background") == "video" &&
-            wallpaper.currentFile() == file) {
-            ui.notify("Cannot play the background video. Try another video or an H.264 MP4 file.")
-        }
-    }
-
-    private fun changeWallpaperVideoFromRust(remove: Boolean) {
-        if (rustCfg.wallpaperVideoBusy) return
-        rustCfg.wallpaperVideoBusy = true
-        ui.run {
-            try {
-                if (remove) {
-                    ui.request("wallpaper.removeVideo")
-                    // The mode change stops playback. Don't reload the just-deleted file.
-                    ui.request("settings.save", params("preferences" to params("background" to "none")))
-                } else if (ui.request("wallpaper.pickVideo") == true) {
-                    ui.wallpaperVersion++
-                    ui.request("settings.save", params("preferences" to params("background" to "video")))
-                }
-            } finally {
-                rustCfg.wallpaperVideoBusy = false
             }
         }
     }
@@ -1531,7 +1482,6 @@ class MainActivity : ComponentActivity() {
             action.startsWith("wallpaper.mode:") -> when (val mode = action.removePrefix("wallpaper.mode:")) {
                 "diy" -> rustCfg.overlayTintDialog = true
                 "custom" -> wallpaperImagePicker.launch(arrayOf("image/*"))
-                "video" -> changeWallpaperVideoFromRust(remove = false)
                 else -> ui.save("background", mode)
             }
             action == "wallpaper.removeImage" -> {
@@ -1545,7 +1495,6 @@ class MainActivity : ComponentActivity() {
                     ui.wallpaperVersion++
                 }
             }
-            action == "wallpaper.removeVideo" -> changeWallpaperVideoFromRust(remove = true)
             action == "settings.flowDialog" -> rustCfg.overlayFlowSettings = true
             else -> return false
         }
@@ -1604,12 +1553,8 @@ class MainActivity : ComponentActivity() {
             ) { name -> rustStore.createModProject(ui, name) }
             action == "modproj.import" -> modProjectTreePicker.launch(null)
             action == "modproj.refresh" -> rustStore.reloadModProjects(ui)
-            action.startsWith("modproj.open:") -> {
-                val path = action.removePrefix("modproj.open:")
-                studioLauncher.launch(Intent(this, StudioActivity::class.java).putExtra("sourceProject", path))
-            }
-            action == "modproj.openLegacy" -> {
-                studioLauncher.launch(Intent(this, StudioActivity::class.java))
+            action.startsWith("modproj.open:") || action == "modproj.openLegacy" -> {
+                ui.notice = "Built-in Mod Studio was removed in SunKing Lite. Install a Studio plugin to edit mod source projects."
             }
             else -> return false
         }
@@ -1726,7 +1671,6 @@ class MainActivity : ComponentActivity() {
         rustView = null
         requests.values.toList().forEach { it.cancel() }
         requests.clear()
-        wallpaperWorker.shutdown()
         crashWorker.shutdown()
         updateWorker.shutdownNow()
         if (::ui.isInitialized) session.detach(ui, isChangingConfigurations)
@@ -1762,11 +1706,6 @@ class MainActivity : ComponentActivity() {
             error("Read and accept the launcher notice first.")
         }
         when (method) {
-            "wallpaper.pickVideo" -> pickWallpaperVideo(id)
-            "wallpaper.removeVideo" -> wallpaperWorker.execute {
-                val result = runCatching { wallpaper.remove() }
-                runOnUiThread { respond(id, result) }
-            }
             "system.memoryInfo" -> {
                 respond(id, Result.success(controller.systemMemoryJson()))
             }
@@ -1844,26 +1783,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun pickWallpaperVideo(id: String) {
-        check(wallpaperRequestId == null) { "The video picker is already open" }
-        val gallery = Intent(Intent.ACTION_PICK).setDataAndType(
-            android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video/*"
-        ).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val picker = if (Build.VERSION.SDK_INT >= 33) {
-            Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("video/*")
-        } else gallery
-        try {
-            startActivityForResult(picker, VIDEO_CHOOSER)
-        } catch (unavailable: android.content.ActivityNotFoundException) {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                type = "video/*"
-                addCategory(Intent.CATEGORY_OPENABLE)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }, VIDEO_CHOOSER)
-        }
-        wallpaperRequestId = id
-    }
-
     private fun shareDiagnostics(id: String, method: String, params: JSONObject) {
         val session = if (method == "crashReport.share") requireNotNull(pendingCrash).session.also {
             require(it == params.getString("session"))
@@ -1901,33 +1820,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun authorizeGog(id: String) {
-        require(gogRequestId == null) { "The GOG authorization page is already open." }
-        gogRequestId = id
-        controller.request(
-            "store.gog.auth",
-            JSONObject().put("state", java.util.UUID.randomUUID().toString()),
-        ) { result ->
-            if (isDestroyed || isFinishing) return@request
-            result.fold(
-                { value ->
-                    runCatching {
-                            startActivityForResult(
-                                Intent(this, GogLoginActivity::class.java)
-                                    .putExtra("url", (value as JSONObject).getString("url")),
-                                GOG_LOGIN,
-                            )
-                        }
-                        .onFailure {
-                            gogRequestId = null
-                            respond(id, Result.failure(it))
-                        }
-                },
-                {
-                    gogRequestId = null
-                    respond(id, Result.failure(it))
-                },
-            )
-        }
+        respond(id, Result.failure(UnsupportedOperationException("GOG login was removed in SunKing Lite (Terraria Mobile edition).")))
     }
 
     private fun launchOrRejoinGame(id: String, params: JSONObject) {
@@ -1972,8 +1865,6 @@ class MainActivity : ComponentActivity() {
                     try {
                         startActivity(
                             Intent(this, GameActivity::class.java)
-                                .putExtra(SteamOnlineInstall.EXTRA, params.has("deckVersion") &&
-                                    params.optBoolean(SteamOnlineInstall.EXTRA))
                                 .putExtra("launcherArguments", args)
                                 .putExtra("rendererPlugin", plan.getString("rendererPlugin"))
                                 .putExtra("backgroundModLoading", plan.optBoolean("backgroundModLoading"))
@@ -2201,40 +2092,8 @@ class MainActivity : ComponentActivity() {
         if (changed) controller.request("refresh", JSONObject()) {}
     }
 
-    @Deprecated("GOG authorization Activity callback")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == VIDEO_CHOOSER) {
-            val id = wallpaperRequestId ?: return
-            val uri = data?.data ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
-            if (resultCode != RESULT_OK || uri == null) {
-                wallpaperRequestId = null
-                respond(id, Result.success(false))
-            } else wallpaperWorker.execute {
-                val result = runCatching { wallpaper.importDocument(uri); true }
-                runOnUiThread { wallpaperRequestId = null; respond(id, result) }
-            }
-            return
-        }
-        if (requestCode == GOG_LOGIN) {
-            val id = gogRequestId
-            gogRequestId = null
-            if (id != null) {
-                val code = data?.getStringExtra("code")
-                if (resultCode != RESULT_OK || code == null) respond(id, Result.success(false))
-                else
-                    controller.request("store.gog.login", JSONObject().put("code", code)) {
-                        respond(id, it)
-                    }
-            }
-            return
-        }
-    }
-
     companion object {
         private const val SETTINGS_EXPORT_JSON = "pendingSettingsExportJson"
-        private const val GOG_LOGIN = 103
         private const val FILE_ACCESS = 104
-        private const val VIDEO_CHOOSER = 108
     }
 }

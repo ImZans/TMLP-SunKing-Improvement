@@ -420,7 +420,7 @@ internal object RustSettingsPacker {
         dispPanel.blocks.add(
             BlockOut.ChipsRow(
                 title = ui.t("Game frame rate cap"),
-                chips = listOf("60" to "60 FPS", "120" to "120 FPS", "0" to ui.t("Unlimited")).map { (id, lbl) ->
+                chips = listOf("30" to "30 FPS", "45" to "45 FPS", "60" to "60 FPS", "120" to "120 FPS", "0" to ui.t("Unlimited")).map { (id, lbl) ->
                     ChipOut(lbl, "pref.int:gameFrameRateCap=$id", fpsCap == id)
                 },
             ),
@@ -449,18 +449,39 @@ internal object RustSettingsPacker {
         }
         out.add(dispPanel)
 
+        val deviceInfo = ui.state.optJSONObject("deviceInfo")
+        val totalRamMiB = deviceInfo?.optLong("totalRamMiB", 0L) ?: 0L
+        val recommendedTier = deviceInfo?.optString("recommendedTier")?.takeIf { it.isNotBlank() }
+            ?: EngineEffectsConfig.recommendTier(
+                soc = EngineEffectsConfig.currentSocName(),
+                gpu = EngineEffectsConfig.readCachedGpuRenderer(context),
+                cpuCores = Runtime.getRuntime().availableProcessors(),
+                totalRamMiB = totalRamMiB,
+                is64Bit = Process.is64Bit(),
+            )
         val driversPanel = PanelOut(title = ui.t("Game Rendering"))
         if (supportsAstc) {
-            val astc = p.optBoolean("textureMemorySaving", false)
+            val astc = GameRuntime.resolveTextureMemorySaving(
+                preferences = p,
+                supportsAstc = true,
+                recommendedTier = recommendedTier,
+                totalRamMiB = totalRamMiB,
+                is64Bit = Process.is64Bit(),
+            ).enabled
             driversPanel.blocks.add(BlockOut.ToggleRow(ui.t("Save texture memory (Experimental)"), ui.t("Compresses game and mod textures on devices that support ASTC. First launch may be slower and some texture detail may change. Applies after restarting the game."), astc, action = "pref.bool:textureMemorySaving=${if (astc) 0 else 1}"))
             val disk = p.optBoolean("textureOriginalsOnDisk", true)
             driversPanel.blocks.add(BlockOut.ToggleRow(ui.t("Store texture backups on disk (Experimental)"), checked = disk, action = "pref.bool:textureOriginalsOnDisk=${if (disk) 0 else 1}"))
         }
         if (renderer == "native" || isAngle) {
-            val low = p.optBoolean("shaderLowPrecision", false)
+            val low = GameRuntime.resolveShaderLowPrecision(
+                preferences = p,
+                supportsAstc = supportsAstc,
+                isVulkanDirect = false,
+                recommendedTier = recommendedTier,
+            )
             driversPanel.blocks.add(BlockOut.ToggleRow(ui.t("Low-Precision Shaders (mediump, Experimental)"),
                 checked = low, action = "pref.bool:shaderLowPrecision=${if (low) 0 else 1}"))
-            val gles = p.optBoolean("glesDiscardTargets", false)
+            val gles = p.optBoolean("glesDiscardTargets", true)
             driversPanel.blocks.add(BlockOut.ToggleRow(ui.t("GLES offscreen rendering optimization (experimental)"), checked = gles, action = "pref.bool:glesDiscardTargets=${if (gles) 0 else 1}"))
         }
         if (renderer == "vulkan" || dxvk || isAngle) {
@@ -1271,6 +1292,77 @@ internal object RustSettingsPacker {
             }
         }
         out.add(patchPanel)
+
+        // SunKing First-Party Plugins (lazy-loaded on expand so idle startup has zero IPC cost)
+        val pluginCatalog = cfg.pluginsCatalog
+        val pluginItems = pluginCatalog?.optJSONArray("plugins").objects()
+        val pluginPanel = PanelOut(
+            title = if (pluginItems.isNotEmpty()) "${ui.t("SunKing Plugins")} (${pluginItems.size})" else ui.t("SunKing Plugins"),
+            collapsible = true,
+            expanded = cfg.pluginsExpanded,
+            expandAction = "settings.togglePlugins",
+        )
+        if (cfg.pluginsExpanded) {
+            val busy = cfg.pluginsLoading || ui.state.optBoolean("gameRunning") || ui.state.optBoolean("busy")
+            pluginPanel.blocks.add(
+                BlockOut.ActionRow(
+                    title = ui.t("SunKing Plugins"),
+                    detail = ui.t("Companion feature APKs and .tmlpatch plugins stay unloaded until enabled."),
+                    buttons = listOf(
+                        BtnOut(ui.t("Refresh"), "plugins.refresh", style = 2, enabled = !cfg.pluginsLoading),
+                        BtnOut(ui.t("Import patch"), "import:patch", enabled = !busy),
+                    ),
+                ),
+            )
+            val devMode = pluginCatalog?.optBoolean("developerMode", false) ?: false
+            pluginPanel.blocks.add(
+                BlockOut.ToggleRow(
+                    title = ui.t("Developer plugin mode"),
+                    detail = ui.t("Allow local unsigned companion plugin APKs for testing."),
+                    checked = devMode,
+                    enabled = !busy,
+                    action = "plugins.devMode:${if (devMode) 0 else 1}",
+                ),
+            )
+            if (cfg.pluginsLoading && pluginCatalog == null) {
+                pluginPanel.blocks.add(BlockOut.Banner(ui.t("Loading")))
+            } else if (pluginItems.isEmpty()) {
+                pluginPanel.blocks.add(
+                    BlockOut.Banner(
+                        ui.t("No SunKing plugins installed yet. Install a companion plugin APK or import a .tmlpatch file."),
+                    ),
+                )
+            } else {
+                for (pl in pluginItems) {
+                    val id = pl.optString("id")
+                    val name = pl.optString("name").ifBlank { id }
+                    val version = pl.optString("version")
+                    val desc = pl.optString("description")
+                    val trustLabel = when (pl.optString("trust")) {
+                        "trusted" -> ui.t("Trusted plugin")
+                        "developer" -> ui.t("Local developer plugin")
+                        else -> ui.t("Untrusted plugin")
+                    }
+                    val detail = listOfNotNull(
+                        trustLabel,
+                        version.takeIf { it.isNotBlank() }?.let { "v$it" },
+                        desc.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ")
+                    val enabled = pl.optBoolean("enabled")
+                    val canToggle = !busy && (enabled || pl.optBoolean("trusted"))
+                    pluginPanel.blocks.add(
+                        BlockOut.ToggleRow(
+                            title = name,
+                            detail = detail,
+                            checked = enabled,
+                            enabled = canToggle,
+                            action = "plugins.toggle:$id=${if (enabled) 0 else 1}",
+                        ),
+                    )
+                }
+            }
+        }
+        out.add(pluginPanel)
     }
 
     private fun buildAppearance(context: Context, ui: LauncherUi, cfg: RustSettingsState, out: MutableList<PanelOut>) {
@@ -1289,43 +1381,10 @@ internal object RustSettingsPacker {
             ),
         )
 
-        val styleChips = listOf("liquid" to "Liquid Glass", "tml" to "Terraria Style", "default" to "Glass Style").map { (k, v) ->
+        val styleChips = listOf("tml" to "Terraria Style", "default" to "Glass Style").map { (k, v) ->
             ChipOut(ui.t(v), "pref.set:themeStyle=$k", skin == k)
         }
         panel.blocks.add(BlockOut.ChipsRow(ui.t("Theme Style"), chips = styleChips))
-        if (liquid) {
-            panel.blocks.add(
-                BlockOut.ActionRow(
-                    title = ui.t("Liquid Glass Feel"),
-                    buttons = listOf(
-                        BtnOut(
-                            ui.t(if (cfg.liquidControlsExpanded) "Hide Liquid Glass Settings" else "Adjust Liquid Glass"),
-                            "settings.toggleLiquidControls",
-                            style = if (cfg.liquidControlsExpanded) 2 else 0,
-                        ),
-                    ),
-                ),
-            )
-        }
-
-        if (liquid && cfg.liquidControlsExpanded) {
-            val lVar = p.optString("liquidVariant", "clear")
-            panel.blocks.add(
-                BlockOut.ChipsRow(
-                    title = ui.t("Liquid Glass Feel"),
-                    chips = listOf(
-                        ChipOut(ui.t("Clear Glass"), "pref.set:liquidVariant=clear", lVar == "clear"),
-                        ChipOut(ui.t("Regular Glass"), "pref.set:liquidVariant=regular", lVar == "regular"),
-                    ),
-                ),
-            )
-            val blur = p.optInt("liquidBlur", 18).coerceIn(0, 32)
-            panel.blocks.add(BlockOut.SliderBlock(104, ui.t("Background blur"), value = blur, min = 0, max = 32, step = 1, valueText = "${blur}px", unit = "px", actionPrefix = "slider:liquidBlur"))
-            val trans = p.optInt("liquidTransparency", 48).coerceIn(0, 100)
-            panel.blocks.add(BlockOut.SliderBlock(105, ui.t("Transparency"), value = trans, min = 0, max = 100, step = 2, valueText = "$trans%", unit = "%", actionPrefix = "slider:liquidTransparency"))
-            val hl = p.optInt("liquidHighlight", 65).coerceIn(0, 100)
-            panel.blocks.add(BlockOut.SliderBlock(106, ui.t("Highlight Intensity"), value = hl, min = 0, max = 100, step = 5, valueText = "$hl%", unit = "%", actionPrefix = "slider:liquidHighlight"))
-        }
 
         panel.blocks.add(BlockOut.ActionRow(ui.t("Interface Appearance"), buttons = listOf(
             BtnOut(ui.t("Launcher font"), "settings.font"), BtnOut(ui.t("TMLP Icon"), "settings.icon"),
@@ -1343,22 +1402,19 @@ internal object RustSettingsPacker {
         panel.blocks.add(BlockOut.ToggleRow(ui.t("Interface Animations"), ui.t("Reduce motion while keeping feedback for your actions."), motion, action = "pref.bool:motion=${if (motion) 0 else 1}"))
         out.add(panel)
 
-        // Panel 2: Background & Loading Screen (combined cleanly!)
+        // Panel 2: Background & Loading Screen (lightweight flat backgrounds only)
         val bgPanel = PanelOut(title = ui.t("Custom Background"))
         val bgMode = p.optString("background", "none")
-        val effBg = if (liquid && bgMode == "diy") "none" else bgMode
-        val bgChips = mutableListOf(ChipOut(ui.t("Solid Color"), "wallpaper.mode:none", effBg == "none"))
-        if (!liquid) bgChips.add(ChipOut(ui.t("Custom Color"), "wallpaper.mode:diy", effBg == "diy"))
-        bgChips.add(ChipOut(ui.t("Background Image"), "wallpaper.mode:custom", effBg == "custom"))
-        bgChips.add(ChipOut(ui.t(if (cfg.wallpaperVideoBusy) "Processing video…" else "Video background"), "wallpaper.mode:video", effBg == "video", enabled = !cfg.wallpaperVideoBusy))
+        val effBg = if (bgMode == "video") "none" else bgMode
+        val bgChips = mutableListOf(
+            ChipOut(ui.t("Solid Color"), "wallpaper.mode:none", effBg == "none"),
+            ChipOut(ui.t("Custom Color"), "wallpaper.mode:diy", effBg == "diy"),
+            ChipOut(ui.t("Background Image"), "wallpaper.mode:custom", effBg == "custom"),
+        )
         bgPanel.blocks.add(BlockOut.ChipsRow(ui.t("Background Style"), chips = bgChips))
 
         val bgExtraBtns = mutableListOf<BtnOut>()
         if (bgMode == "custom") bgExtraBtns.add(BtnOut(ui.t("Remove Image"), "wallpaper.removeImage", style = 3))
-        if (bgMode == "video") bgExtraBtns.add(BtnOut(ui.t("Remove Video"), "wallpaper.removeVideo", style = 3, enabled = !cfg.wallpaperVideoBusy))
-        if (liquid && bgMode !in listOf("custom", "video")) {
-            bgExtraBtns.add(BtnOut(ui.t("Customize Gradient"), "settings.flowDialog", style = 2))
-        }
         if (bgExtraBtns.isNotEmpty()) {
             bgPanel.blocks.add(BlockOut.ActionRow(ui.t("Background Actions"), buttons = bgExtraBtns))
         }

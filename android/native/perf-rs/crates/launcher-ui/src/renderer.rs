@@ -1362,7 +1362,10 @@ impl GlRenderer {
         if eglMakeCurrent(self.display, self.surface, self.surface, self.context) == EGL_FALSE {
             return;
         }
-        self.ensure_backdrop_fbo(self.width, self.height);
+        let needs_backdrop_fbo = state.skin == Skin::Liquid;
+        if needs_backdrop_fbo {
+            self.ensure_backdrop_fbo(self.width, self.height);
+        }
 
         let palette = ThemePalette::for_skin(state.skin, state.dark);
         let vw = self.width as f32;
@@ -1372,9 +1375,14 @@ impl GlRenderer {
         glDisable(GL_CULL_FACE);
         glDisable(GL_SCISSOR_TEST);
 
-        // Pass 1: both the screen blit and refractive panels sample this same backdrop.
-        glBindFramebuffer(GL_FRAMEBUFFER, self.backdrop_fbo);
-        glViewport(0, 0, self.backdrop_w, self.backdrop_h);
+        // Pass 1: render directly to screen 0 on flat skins; only use backdrop_fbo for refractive glass.
+        if needs_backdrop_fbo {
+            glBindFramebuffer(GL_FRAMEBUFFER, self.backdrop_fbo);
+            glViewport(0, 0, self.backdrop_w, self.backdrop_h);
+        } else {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, self.width, self.height);
+        }
         glDisable(GL_BLEND);
         if let (Some(wp), Some((texture, aspect, matrix))) = (&self.wallpaper_prog, &self.wallpaper)
         {
@@ -1457,17 +1465,19 @@ impl GlRenderer {
             glDrawArrays(GL_TRIANGLES, 0, 3);
         }
 
-        // Pass 2: Blit backdrop FBO to screen 0.
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, self.width, self.height);
-        glDisable(GL_BLEND);
-        if let Some(blp) = &self.blit_prog {
-            glUseProgram(blp.prog);
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, self.backdrop_tex);
-            glUniform1i(blp.u_tex, 0);
-            glBindVertexArray(self.empty_vao);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
+        // Pass 2: Blit backdrop FBO to screen 0 only when offscreen FBO was used.
+        if needs_backdrop_fbo {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, self.width, self.height);
+            glDisable(GL_BLEND);
+            if let Some(blp) = &self.blit_prog {
+                glUseProgram(blp.prog);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, self.backdrop_tex);
+                glUniform1i(blp.u_tex, 0);
+                glBindVertexArray(self.empty_vao);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+            }
         }
 
         // Pass 3: Render ordered DrawList (Glass panels + UI primitives + Text).

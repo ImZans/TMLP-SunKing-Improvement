@@ -30,15 +30,16 @@ internal sealed class MobilePrecisionMagnifier : MobileSystem
 	private static readonly float ScreenHeightCm = float.TryParse(Environment.GetEnvironmentVariable("TML_SCREEN_HEIGHT_CM"),
 		System.Globalization.CultureInfo.InvariantCulture, out float cm) && float.IsFinite(cm) && cm >= 1f ? cm : 7f;
 	private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+	private static bool LensEnabled => Environment.GetEnvironmentVariable("TML_ENABLE_MAGNIFIER") == "1";
 
 	public override void Load()
 	{
-		if (!Main.dedServ) On_Main.DrawInterface += CaptureBeforeInterface;
+		if (!Main.dedServ && LensEnabled) On_Main.DrawInterface += CaptureBeforeInterface;
 	}
 
 	public override void Unload()
 	{
-		if (!Main.dedServ) On_Main.DrawInterface -= CaptureBeforeInterface;
+		if (!Main.dedServ && LensEnabled) On_Main.DrawInterface -= CaptureBeforeInterface;
 		SetCapture(false);
 		lensClip?.Dispose();
 		lensClip = null;
@@ -47,7 +48,7 @@ internal sealed class MobilePrecisionMagnifier : MobileSystem
 		pixels = null;
 	}
 
-	public override void PostUpdateInput() => SetCapture(MobileWorldInteraction.ShowMagnifier);
+	public override void PostUpdateInput() => SetCapture(LensEnabled && MobileWorldInteraction.ShowMagnifier);
 	public override void OnWorldUnload()
 	{
 		SetCapture(false);
@@ -163,7 +164,7 @@ internal sealed class MobilePrecisionMagnifier : MobileSystem
 			if (nativeGrid != null) nativeGrid.Active = false;
 		}
 		replacesLockLayer = false;
-		if (MobileJoystickInput.DirectionalCursor || MobileWorldInteraction.ShowMagnifier
+		if (MobileJoystickInput.DirectionalCursor || (LensEnabled && MobileWorldInteraction.ShowMagnifier)
 			|| MobileJoystickInput.EnabledThisFrame && !PlayerInput.UsingGamepad && !MobileTouchInput.UsingKeyboardMouse
 				&& (MobileJoystickInput.ShowTouchCrosshair || MobileJoystickInput.KeepPrecisionAim || MobileJoystickInput.AimOnlyWorld)
 				&& LockedReticleTarget == null) {
@@ -178,7 +179,7 @@ internal sealed class MobilePrecisionMagnifier : MobileSystem
 				replacesLockLayer = true;
 			}
 		}
-		if (!MobileWorldInteraction.ShowMagnifier) return;
+		if (!LensEnabled || !MobileWorldInteraction.ShowMagnifier) return;
 		int index = layers.FindIndex(layer => layer.Name == "Vanilla: Cursor");
 		precisionLensLayer ??= new LegacyGameInterfaceLayer("MobileJoystick: Precision Lens", DrawLens, InterfaceScaleType.None);
 		precisionLensLayer.Active = true;

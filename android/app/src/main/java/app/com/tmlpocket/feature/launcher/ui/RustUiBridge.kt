@@ -229,6 +229,9 @@ internal object RustUiBridge {
     fun servicePendingTextRequests(handle: Long, paint: TextPaint, font: Typeface): Boolean {
         if (!isLoaded || handle == 0L) return false
         var uploadedAny = false
+        var scratchPixels = IntArray(0)
+        var scratchAlpha = ByteArray(0)
+        val canvas = Canvas()
         while (true) {
             val req = nativePollTextRequest(handle) ?: break
             if (req.size < 23) break
@@ -288,17 +291,19 @@ internal object RustUiBridge {
 
             val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
             try {
-                val canvas = Canvas(bmp)
+                canvas.setBitmap(bmp)
                 drawLayout.draw(canvas)
-                val pixels = IntArray(bmpW * bmpH)
-                bmp.getPixels(pixels, 0, bmpW, 0, 0, bmpW, bmpH)
-                val alpha = ByteArray(pixels.size)
-                for (i in pixels.indices) {
-                    alpha[i] = (pixels[i] ushr 24).toByte()
+                val count = bmpW * bmpH
+                if (scratchPixels.size < count) scratchPixels = IntArray(count)
+                bmp.getPixels(scratchPixels, 0, bmpW, 0, 0, bmpW, bmpH)
+                val alpha = if (scratchAlpha.size == count) scratchAlpha else ByteArray(count).also { scratchAlpha = it }
+                for (i in 0 until count) {
+                    alpha[i] = (scratchPixels[i] ushr 24).toByte()
                 }
                 nativeUploadTextGlyph(handle, hash, fontPxQ, bold, maxWidthQ, maxLines, align, bmpW, bmpH, alpha)
                 uploadedAny = true
             } finally {
+                canvas.setBitmap(null)
                 bmp.recycle()
             }
         }

@@ -686,13 +686,6 @@ impl UiController {
     /// Returns `true` when any continuous animation, spring, scroll fling, text caret,
     /// or download progress indicator requires another VSync frame.
     pub fn needs_continuous_redraw(&self) -> bool {
-        if self.state.skin == Skin::Liquid
-            && self.state.motion
-            && self.state.flow_speed > 0
-            && self.state.flow_fade < 100
-        {
-            return true;
-        }
         if self.pointer_down || self.press_glow_strength > 0.001 {
             return true;
         }

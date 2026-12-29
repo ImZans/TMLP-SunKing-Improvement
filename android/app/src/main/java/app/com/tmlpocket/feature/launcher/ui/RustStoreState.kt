@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.com.tmlpocket.feature.mods.WorkshopContentInstaller
-import dev.tmod.studio.SourceProjects
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -391,52 +390,20 @@ internal class RustStoreState(
         }
     }
 
-    // ---- Mod Source Projects (ModSources) ----
+    // ---- Mod Source Projects (retired built-in Studio IDE; available via plugin) ----
 
-    fun reloadModProjects(ui: LauncherUi, mutate: ((SourceProjects) -> Unit)? = null) {
-        if (modProjectsBusy) return
-        modProjectsBusy = true
-        modProjectsLoadedInstance = ui.state.optString("activeInstance")
-        scope.launch {
-            try {
-                val list = withContext(Dispatchers.IO) {
-                    val sp = SourceProjects(appContext)
-                    mutate?.invoke(sp)
-                    sp.list()
-                }
-                modProjects = list
-                modProjectsError = ""
-                val map = modProjectThumbIds.toMutableMap()
-                for (dir in list) {
-                    val payload = withContext(Dispatchers.IO) { loadSourceIcon(dir) }
-                    if (payload != null) {
-                        val tid = RustLibraryState.thumbHash("modproj:${dir.absolutePath}:${dir.lastModified()}")
-                        if (tid !in uploadedThumbs) {
-                            uploadedThumbs.add(tid)
-                            uploadThumb(tid, payload.first, payload.second, payload.third)
-                        }
-                        map[dir.absolutePath] = tid
-                    }
-                }
-                modProjectThumbIds = map
-                thumbRevision++
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                modProjectsError = e.localizedMessage ?: "Could not read source project"
-            } finally {
-                modProjectsBusy = false
-            }
-        }
+    fun reloadModProjects(ui: LauncherUi) {
+        modProjects = emptyList()
+        modProjectsError = "Built-in Mod Studio was removed in SunKing Lite. Install a Studio plugin to edit mod source projects."
+        modProjectsBusy = false
     }
 
     fun importModProjectTree(ui: LauncherUi, uri: Uri) {
-        reloadModProjects(ui) { it.import(uri) }
+        reloadModProjects(ui)
     }
 
     fun createModProject(ui: LauncherUi, name: String) {
-        if (name.isBlank()) return
-        reloadModProjects(ui) { it.create(name.trim()) }
+        reloadModProjects(ui)
     }
 
     // ---- Post-Download Missing Required Mod Dependencies ----

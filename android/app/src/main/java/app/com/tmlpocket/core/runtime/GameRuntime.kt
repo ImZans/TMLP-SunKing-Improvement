@@ -21,6 +21,7 @@ import app.com.tmlpocket.feature.installation.platform.GameInstances
 import app.com.tmlpocket.feature.installation.platform.GameStorage
 import app.com.tmlpocket.feature.mods.ModDevelopmentPack
 import app.com.tmlpocket.feature.patches.PatchRepository
+import app.com.tmlpocket.feature.plugins.PluginRepository
 import app.com.tmlpocket.feature.renderers.CombinedRendererPluginPackageSource
 import app.com.tmlpocket.feature.renderers.RendererBackend
 import app.com.tmlpocket.feature.renderers.RendererLaunchEnvironment
@@ -108,6 +109,13 @@ object GameRuntime {
         setEnvironment("TML_LOG_PLATFORM_CONFIG", if (builtinOptions.optJSONObject("mobile-base")?.optBoolean("logPlatform", true) == false) "0" else "1")
         setEnvironment("TML_EXTERNAL_PATCH_PLAN", patchRepository.codePlan(prepared.tmlVersion))
         setEnvironment("TML_DISABLED_GAMEPLAY_SYSTEMS", patchRepository.disabledGameplaySystems().joinToString(","))
+        val pluginEnv = PluginRepository.create(context).activeEnvironment()
+        if (pluginEnv.isEmpty()) {
+            Os.unsetenv("TML_SUNKING_PLUGINS")
+            Os.unsetenv("TML_SUNKING_PLUGINS_DIR")
+        } else {
+            pluginEnv.forEach { (key, value) -> setEnvironment(key, value) }
+        }
         val deviceMemInfo = ActivityManager.MemoryInfo()
         runCatching { context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(deviceMemInfo) }
         val totalRamMiB = deviceMemInfo.totalMem.coerceAtLeast(0L) / (1024L * 1024L)
@@ -213,12 +221,14 @@ object GameRuntime {
         val managedHeapLimitMiB = preferences.optInt("managedHeapLimitMiB", 0)
         configureManagedGcLimits(context, gcConserveMemory, effectiveGcProfile, managedHeapLimitMiB)
         // Recompiling a hooked method on ARMv7 can leave its Thumb entry invalid.
-        val tiering = if (android.os.Process.is64Bit()) "1" else "0"
+        val is64Bit = android.os.Process.is64Bit()
+        val tiering = if (is64Bit) "1" else "0"
+        val tieredPgo = if (resolveTieredPgo(recommendedTier, totalRamMiB, is64Bit)) "1" else "0"
         setEnvironment("DOTNET_TieredCompilation", tiering)
         // Keep QuickJitForLoops disabled so one-shot mod-load loops and hot combat loops
         // compile straight to optimized Tier 1 (PrepareMethod ignores QuickJit anyway).
         setEnvironment("DOTNET_TC_QuickJitForLoops", "0")
-        setEnvironment("DOTNET_TieredPGO", tiering)
+        setEnvironment("DOTNET_TieredPGO", tieredPgo)
         val frameRateCap = preferences.getInt("gameFrameRateCap")
         val hyperOs = isHyperOs()
         val useVulkanMailbox = frameRateCap == 0 || hyperOs || extremePerf || !swappyEnabled
@@ -295,9 +305,15 @@ object GameRuntime {
         setEnvironment("FNA3D_BACKBUFFER_SCALE_NEAREST", if (worldUpscaleFilter == "crisp") "1" else "0")
         setEnvironment("FNA3D_BACKBUFFER_CAS", if (backbufferCasEnabled) "1" else "0")
         val isVulkanDirect = preferences.optString("rendererPlugin", "native") == RendererSelection.VULKAN
+        val shaderLowPrecision = resolveShaderLowPrecision(
+            preferences = preferences,
+            supportsAstc = supportsAstc,
+            isVulkanDirect = isVulkanDirect,
+            recommendedTier = recommendedTier,
+        )
         setEnvironment(
             "FNA3D_SHADER_LOW_PRECISION",
-            if (supportsAstc && !isVulkanDirect && preferences.optBoolean("shaderLowPrecision", false)) "1" else "0",
+            if (shaderLowPrecision) "1" else "0",
         )
         val glesDiscardTargets = supportsAstc && preferences.optBoolean("glesDiscardTargets", true)
         setEnvironment("TML_GLES_DISCARD_TARGETS", if (glesDiscardTargets) "1" else "0")
@@ -307,14 +323,17 @@ object GameRuntime {
             supportsAstc = supportsAstc,
             recommendedTier = recommendedTier,
             totalRamMiB = totalRamMiB,
-            is64Bit = android.os.Process.is64Bit(),
+            is64Bit = is64Bit,
         )
         val textureMemorySaving = astcResolution.enabled
         if (astcResolution.autoEnabled) {
-            Log.i(TAG, "Auto-enabled ASTC texture memory saving (tier=$recommendedTier, ram=${totalRamMiB}MiB, 64bit=${android.os.Process.is64Bit()})")
+            Log.i(TAG, "Auto-enabled ASTC texture memory saving (tier=$recommendedTier, ram=${totalRamMiB}MiB, 64bit=$is64Bit)")
         }
         setEnvironment("TML_TEXTURE_MEMORY_SAVING", if (textureMemorySaving) "1" else "0")
         setEnvironment("TML_ASTC_ORIGINALS_ON_DISK", if (textureMemorySaving && preferences.optBoolean("textureOriginalsOnDisk", true)) "1" else "0")
+        // Allow startup/mod-load textures to compress into ASTC, then MobileControlsSession flips
+        // this to 1 during active gameplay so render-thread cache misses never stall frames.
+        setEnvironment("TML_ASTC_GAMEPLAY_CACHE_ONLY", "0")
         if (textureMemorySaving) {
             val textureCache = File(context.cacheDir, "astc-6x6-v1")
             if (textureCache.isDirectory || textureCache.mkdirs()) {
@@ -390,6 +409,41 @@ object GameRuntime {
         val enabled: Boolean,
         val autoEnabled: Boolean,
     )
+
+    internal fun resolveTieredPgo(
+        recommendedTier: String,
+        totalRamMiB: Long,
+        is64Bit: Boolean,
+    ): Boolean {
+        if (!is64Bit) return false
+        // Skip dynamic PGO instrumentation/re-JIT bursts on low-tier or <= 4 GiB devices.
+        if (recommendedTier == "low" || totalRamMiB in 1L..4096L) return false
+        return true
+    }
+
+    internal fun resolveShaderLowPrecision(
+        preferences: org.json.JSONObject,
+        supportsAstc: Boolean,
+        isVulkanDirect: Boolean,
+        recommendedTier: String,
+    ): Boolean {
+        val explicit = if (preferences.has("shaderLowPrecision")) {
+            preferences.optBoolean("shaderLowPrecision", false)
+        } else {
+            null
+        }
+        return resolveShaderLowPrecision(explicit, supportsAstc, isVulkanDirect, recommendedTier)
+    }
+
+    internal fun resolveShaderLowPrecision(
+        explicitPreference: Boolean?,
+        supportsAstc: Boolean,
+        isVulkanDirect: Boolean,
+        recommendedTier: String,
+    ): Boolean {
+        if (!supportsAstc || isVulkanDirect) return false
+        return explicitPreference ?: (recommendedTier == "low")
+    }
 
     internal fun resolveTextureMemorySaving(
         preferences: org.json.JSONObject,

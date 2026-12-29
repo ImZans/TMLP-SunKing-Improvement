@@ -1,6 +1,7 @@
 set(BUILD_SDL3 ON CACHE BOOL "" FORCE)
 set(TRACING_SUPPORT OFF CACHE BOOL "" FORCE)
-if(ANDROID_ABI STREQUAL "arm64-v8a")
+option(TML_ENABLE_DXVK_NATIVE "Build DXVK Native D3D11 backend for FNA3D on arm64-v8a" OFF)
+if(ANDROID_ABI STREQUAL "arm64-v8a" AND TML_ENABLE_DXVK_NATIVE)
     set(BUILD_DXVK_NATIVE ON CACHE BOOL "" FORCE)
     FetchContent_Declare(dxvk_native_headers
         URL https://codeload.github.com/doitsujin/dxvk/tar.gz/b650faef2604bbb55c769ed5cb0dbff9a5e449fb

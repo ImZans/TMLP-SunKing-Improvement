@@ -18,7 +18,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal fun resolveLauncherThemeStyle(style: String?): String = when (style) {
-    "default", "tml", "liquid" -> style
+    "default", "tml" -> style
     else -> "tml"
 }
 
@@ -103,9 +103,11 @@ class LauncherSettings(private val context: Context) {
                     result.put("customResolutionWidth", savedSize.first)
                     result.put("customResolutionHeight", savedSize.second)
                 } else if (RESOLUTION_FIELDS.none(result::has)) {
+                    val dm = context.resources.displayMetrics
+                    val (defaultW, defaultH) = clampDefaultCustomResolution(dm.widthPixels, dm.heightPixels)
                     result.put("customResolutionEnabled", true)
-                    result.put("customResolutionWidth", DEFAULT_CUSTOM_RESOLUTION_WIDTH)
-                    result.put("customResolutionHeight", DEFAULT_CUSTOM_RESOLUTION_HEIGHT)
+                    result.put("customResolutionWidth", defaultW)
+                    result.put("customResolutionHeight", defaultH)
                 }
                 if (!result.has("glesDiscardTargets")) {
                     result.put("glesDiscardTargets", true)
@@ -336,6 +338,17 @@ class LauncherSettings(private val context: Context) {
 
         internal const val DEFAULT_CUSTOM_RESOLUTION_WIDTH = 1600
         internal const val DEFAULT_CUSTOM_RESOLUTION_HEIGHT = 720
+
+        internal fun clampDefaultCustomResolution(displayWidthPx: Int, displayHeightPx: Int): Pair<Int, Int> {
+            val panelW = maxOf(displayWidthPx, displayHeightPx)
+            val panelH = minOf(displayWidthPx, displayHeightPx)
+            if (panelW < MIN_CUSTOM_RESOLUTION_WIDTH || panelH < MIN_CUSTOM_RESOLUTION_HEIGHT) {
+                return DEFAULT_CUSTOM_RESOLUTION_WIDTH to DEFAULT_CUSTOM_RESOLUTION_HEIGHT
+            }
+            val clampedW = minOf(DEFAULT_CUSTOM_RESOLUTION_WIDTH, panelW)
+            val clampedH = minOf(DEFAULT_CUSTOM_RESOLUTION_HEIGHT, panelH).coerceAtMost(clampedW)
+            return clampedW to clampedH
+        }
         // Decoupled World Scale renders the world into its own target, so the custom size is a world
         // size: keep the floor low enough for values like 240x160 (patch floor is 128x96).
         const val MIN_CUSTOM_RESOLUTION_WIDTH = 200
@@ -349,7 +362,7 @@ class LauncherSettings(private val context: Context) {
         const val MIN_MANAGED_HEAP_LIMIT_MIB = 512
         const val MAX_MANAGED_HEAP_LIMIT_MIB = 12288
         val PERFORMANCE_PROFILES = listOf("power-saving", "balanced", "high", "max", "ultra", "custom")
-        private val FRAME_RATE_CAPS = setOf(60, 120, 0)
+        private val FRAME_RATE_CAPS = setOf(30, 45, 60, 120, 0)
 
         private fun legacyPerformanceProfile(preferences: JSONObject) =
             if (preferences.optString("cpuScheduling") == "performance") "high" else "balanced"

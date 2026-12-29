@@ -343,8 +343,13 @@ if(TARGET SDL2)
         "$<$<NOT:$<CONFIG:Debug>>:-Oz;-flto=thin;-ffunction-sections;-fdata-sections>"
     )
 endif()
-# Keep -O3 on SDL3 hot Vulkan/audio paths while building the rest of SDL3 with -Os.
-file(GLOB SDL3_HOT_SOURCES "${SDL3_SOURCE_DIR}/src/gpu/vulkan/*.c" "${SDL3_SOURCE_DIR}/src/audio/*.c")
+# Keep -O3 on SDL3 hot Vulkan/audio paths (including Android aaudio/openslES backends) while building the rest of SDL3 with -Os.
+file(GLOB SDL3_HOT_SOURCES
+    "${SDL3_SOURCE_DIR}/src/gpu/vulkan/*.c"
+    "${SDL3_SOURCE_DIR}/src/audio/*.c"
+    "${SDL3_SOURCE_DIR}/src/audio/aaudio/*.c"
+    "${SDL3_SOURCE_DIR}/src/audio/openslES/*.c"
+)
 set_source_files_properties(${SDL3_HOT_SOURCES} PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CONFIG:Debug>>:-O3>")
 # Cold image decoding & shader profile tables in FNA3D/MojoShader compile smaller with -Os.
 set_source_files_properties("${LIBS_DIR}/FNA3D/src/FNA3D_Image.c" PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CONFIG:Debug>>:-Os>")
@@ -394,7 +399,6 @@ add_dependencies(tml_perf_core_rs tml_perf_core_rs_build)
 
 add_library(main SHARED
     src/android_bridge.cpp
-    src/discord_presence.cpp
     src/jni_entry.cpp
     src/logger.cpp
     src/vorbis_shim.c

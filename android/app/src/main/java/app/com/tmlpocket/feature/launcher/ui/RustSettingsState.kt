@@ -58,13 +58,15 @@ internal class RustSettingsState(
     var advancedSettingsExpanded by mutableStateOf(false)
     var storagePathsExpanded by mutableStateOf(false)
     var patchesExpanded by mutableStateOf(false)
+    var pluginsExpanded by mutableStateOf(false)
+    var pluginsCatalog by mutableStateOf<JSONObject?>(null)
+    var pluginsLoading by mutableStateOf(false)
     var childProcessStatus by mutableStateOf("unknown")
     var liveTotalRamMiB by mutableIntStateOf(0)
     var liveAvailRamMiB by mutableIntStateOf(0)
     var controlsProfile by mutableStateOf<JSONObject?>(null)
     var controlsSaving by mutableStateOf(false)
     var storageInfo by mutableStateOf(JSONObject())
-    var wallpaperVideoBusy by mutableStateOf(false)
     var loadingArtworkBusy by mutableStateOf(false)
     private var loadedControlsInstance = ""
     private var loadedStorageKey = ""
@@ -676,6 +678,62 @@ internal class RustSettingsState(
         updateDownloadJob?.cancel()
         updateDownloadJob = null
         updateDownloadActive = false
+    }
+
+    fun refreshPlugins(ui: LauncherUi) {
+        if (pluginsLoading) return
+        pluginsLoading = true
+        scope.launch {
+            try {
+                pluginsCatalog = ui.request("plugins.list") as JSONObject
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ui.notify(e.localizedMessage ?: "Failed to load plugins.")
+            } finally {
+                pluginsLoading = false
+            }
+        }
+    }
+
+    fun togglePlugin(ui: LauncherUi, id: String, enabled: Boolean) {
+        if (pluginsLoading) return
+        pluginsLoading = true
+        scope.launch {
+            try {
+                val params = params("id" to id, "enabled" to enabled)
+                if (id.startsWith("code:")) {
+                    val rev = pluginsCatalog?.optJSONArray("plugins").objects()
+                        .firstOrNull { it.optString("id") == id }
+                        ?.optString("revision")
+                        .orEmpty()
+                    if (rev.isNotEmpty()) params.put("revision", rev)
+                }
+                pluginsCatalog = ui.request("plugins.toggle", params) as JSONObject
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ui.notify(e.localizedMessage ?: "Could not update plugin state.")
+            } finally {
+                pluginsLoading = false
+            }
+        }
+    }
+
+    fun setPluginDevMode(ui: LauncherUi, enabled: Boolean) {
+        if (pluginsLoading) return
+        pluginsLoading = true
+        scope.launch {
+            try {
+                pluginsCatalog = ui.request("plugins.setDevMode", params("enabled" to enabled)) as JSONObject
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ui.notify(e.localizedMessage ?: "Could not update developer plugin mode.")
+            } finally {
+                pluginsLoading = false
+            }
+        }
     }
 
     companion object {

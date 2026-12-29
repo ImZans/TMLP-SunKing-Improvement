@@ -41,7 +41,6 @@ struct BridgeMethods {
     jmethodID set_ime_visible = nullptr;
     jmethodID show_toast = nullptr;
     jmethodID set_startup_status = nullptr;
-    jmethodID set_discord_presence = nullptr;
     jmethodID report_frame_rate = nullptr;
     jmethodID set_game_state = nullptr;
     jmethodID report_java_hint_work_duration = nullptr;
@@ -302,7 +301,6 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeRegisterBridgeActivity(
             g_bridge_methods.set_ime_visible = resolve_static_method(env, local_class, "setImeVisible", "(I)I");
             g_bridge_methods.show_toast = resolve_static_method(env, local_class, "showToast", "(Ljava/lang/String;I)I");
             g_bridge_methods.set_startup_status = resolve_static_method(env, local_class, "setStartupStatus", "(Ljava/lang/String;Ljava/lang/String;I)I");
-            g_bridge_methods.set_discord_presence = resolve_static_method(env, local_class, "setDiscordPresence", "(Ljava/lang/String;Ljava/lang/String;I)I");
             g_bridge_methods.report_frame_rate = resolve_static_method(env, local_class, "reportFrameRate", "(I)I");
             g_bridge_methods.set_game_state = resolve_static_method(env, local_class, "setGameState", "(II)I");
             g_bridge_methods.report_java_hint_work_duration = resolve_static_method(env, local_class, "reportJavaHintWorkDuration", "(IJJ)I");
@@ -664,19 +662,6 @@ extern "C" int tml_pocket_bridge_set_startup_status(
         title,
         detail,
         progress_percent);
-}
-
-extern "C" int tml_pocket_bridge_set_discord_presence(
-    const char* details,
-    const char* state,
-    int reset_timestamp) {
-    return call_two_string_int(
-        &BridgeMethods::set_discord_presence,
-        "setDiscordPresence",
-        "(Ljava/lang/String;Ljava/lang/String;I)I",
-        details ? details : "",
-        state ? state : "",
-        reset_timestamp);
 }
 
 extern "C" void tml_pocket_bridge_report_frame_rate(int fps) {

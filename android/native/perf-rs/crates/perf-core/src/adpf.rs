@@ -152,6 +152,30 @@ enum AdpfBackend {
     JavaFallback,
 }
 
+const ADPF_JAVA_MIN_REPORT_INTERVAL_NANOS: i64 = 40_000_000;
+
+pub fn should_throttle_adpf_report(
+    elapsed_nanos: i64,
+    min_interval_nanos: i64,
+    actual_duration_nanos: i64,
+    target_duration_nanos: i64,
+) -> bool {
+    if min_interval_nanos <= 0 {
+        return false;
+    }
+    // Always report frame-time overruns immediately so PowerHAL can boost without delay.
+    if actual_duration_nanos > target_duration_nanos {
+        return false;
+    }
+    elapsed_nanos >= 0 && elapsed_nanos < min_interval_nanos
+}
+
+fn monotonic_nanos() -> i64 {
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let start = EPOCH.get_or_init(std::time::Instant::now);
+    start.elapsed().as_nanos().min(i64::MAX as u128) as i64
+}
+
 struct AdpfState {
     backend: AdpfBackend,
     android_lib: *mut c_void,
@@ -168,6 +192,8 @@ struct AdpfState {
     target_nanos: i64,
     failed_target_nanos: i64,
     target_scale_pct: i32,
+    preferred_update_rate_nanos: i64,
+    last_report_nanos: i64,
     logged_report_error: bool,
 }
 
@@ -192,6 +218,8 @@ impl AdpfState {
             target_nanos: 0,
             failed_target_nanos: 0,
             target_scale_pct: 100,
+            preferred_update_rate_nanos: 0,
+            last_report_nanos: 0,
             logged_report_error: false,
         }
     }
@@ -302,6 +330,11 @@ impl AdpfState {
                         let preferred_rate = self
                             .get_preferred_rate
                             .map_or(-1, |f| unsafe { f(self.manager) });
+                        self.preferred_update_rate_nanos = if preferred_rate > 0 {
+                            preferred_rate
+                        } else {
+                            0
+                        };
                         self.backend = AdpfBackend::Ndk;
                         log::info(&format!(
                             "ADPF: NDK APerformanceHint initialized (api={api_level}, preferredUpdateRateNs={preferred_rate}, setThreads={})",
@@ -349,6 +382,7 @@ pub extern "C" fn rs_perf_adpf_report_frame_work(
         static THIS_TID: i32 = unsafe { gettid() };
     }
     let tid = THIS_TID.with(|t| *t);
+    let now_nanos = monotonic_nanos();
 
     let mut use_java_fallback = false;
     {
@@ -369,6 +403,18 @@ pub extern "C" fn rs_perf_adpf_report_frame_work(
         }
 
         if state.backend == AdpfBackend::JavaFallback {
+            let elapsed = now_nanos.saturating_sub(state.last_report_nanos);
+            if state.last_report_nanos > 0
+                && should_throttle_adpf_report(
+                    elapsed,
+                    ADPF_JAVA_MIN_REPORT_INTERVAL_NANOS,
+                    actual_duration_nanos,
+                    clamped_target,
+                )
+            {
+                return;
+            }
+            state.last_report_nanos = now_nanos;
             use_java_fallback = true;
         } else if state.backend == AdpfBackend::Ndk {
             let create_fn = match state.create_session {
@@ -442,6 +488,19 @@ pub extern "C" fn rs_perf_adpf_report_frame_work(
                     state.failed_target_nanos = clamped_target;
                 }
             }
+
+            let elapsed = now_nanos.saturating_sub(state.last_report_nanos);
+            if state.last_report_nanos > 0
+                && should_throttle_adpf_report(
+                    elapsed,
+                    state.preferred_update_rate_nanos,
+                    actual_duration_nanos,
+                    clamped_target,
+                )
+            {
+                return;
+            }
+            state.last_report_nanos = now_nanos;
 
             let rc = unsafe { report_fn(state.session, actual_duration_nanos) };
             if rc != 0 && !state.logged_report_error {
@@ -569,5 +628,30 @@ mod tests {
         assert_eq!(profile_target_scale_pct(Some("ultra")), 78);
         assert_eq!(profile_target_scale_pct(Some("balanced")), 100);
         assert_eq!(profile_target_scale_pct(None), 100);
+    }
+
+    #[test]
+    fn throttles_steady_reports_but_forwards_overruns() {
+        let target = 16_666_667;
+        let interval = ADPF_JAVA_MIN_REPORT_INTERVAL_NANOS;
+        // Steady-state frames under budget are throttled within min_interval.
+        assert!(should_throttle_adpf_report(
+            10_000_000, interval, 12_000_000, target
+        ));
+        // Elapsed >= min_interval is reported.
+        assert!(!should_throttle_adpf_report(
+            interval, interval, 12_000_000, target
+        ));
+        // Overruns (actual > target) bypass throttling immediately.
+        assert!(!should_throttle_adpf_report(
+            1_000_000,
+            interval,
+            target + 1,
+            target
+        ));
+        // Disabled throttling (<= 0) never throttles.
+        assert!(!should_throttle_adpf_report(
+            1_000_000, 0, 10_000_000, target
+        ));
     }
 }
