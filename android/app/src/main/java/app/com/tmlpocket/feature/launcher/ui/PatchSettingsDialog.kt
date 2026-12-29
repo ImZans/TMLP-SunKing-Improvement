@@ -71,7 +71,7 @@ internal fun PatchSettingsDialog(ui: LauncherUi, patch: JSONObject, close: () ->
             }
             when (id) {
                 "mobile-framerate" -> Choice(ui,"Game frame rate cap",ui.preferences.optString("gameFrameRateCap","60"),
-                    linkedMapOf("60" to "60 FPS","120" to "120 FPS","0" to "Unlimited")) { ui.save("gameFrameRateCap", it.toInt()) }
+                    linkedMapOf("30" to "30 FPS","45" to "45 FPS","60" to "60 FPS","120" to "120 FPS","0" to "Unlimited")) { ui.save("gameFrameRateCap", it.toInt()) }
                 "mobile-perf" -> EngineEffectsSettings(ui)
                 "mobile-touch" -> InputSettings(ui)
                 else -> if (patch.optBoolean("required") && fields.isEmpty()) Text(ui.t("This patch applies automatically."))

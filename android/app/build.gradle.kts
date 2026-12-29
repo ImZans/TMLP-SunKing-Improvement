@@ -9,14 +9,6 @@ fun gradleFlag(name: String): Boolean? =
     providers.gradleProperty(name).orNull?.trim()?.lowercase()?.let { it.isEmpty() || it == "true" || it == "1" }
 
 val arm32 = gradleFlag("arm32") == true
-val deckDistribution = rootDir.resolve("../build/deck-pocket-zink")
-val deckPocket = !arm32 && (gradleFlag("deckPocket") ?: deckDistribution.resolve("assets/steam/tool/launch").isFile)
-val deckAssets = listOf(
-    "steam/MaliBridge-LICENSE.txt", "steam/MaliBridge-NOTICE.txt",
-    "wayland/keymap.xkb", "steam/Deck-Pocket-LICENSE.txt", "steam/libddnatv-hook.so",
-    "steam/libdeck_sysv.so", "steam/steam-lsof", "steam/taskset", "steam/tool/launch",
-    "steam/tool/compatibilitytool.vdf", "steam/tool/toolmanifest.vdf",
-)
 val inferTester = providers.gradleProperty("inferTester").isPresent
 abstract class DotnetRuntimeAssets : Exec() {
     @get:OutputDirectory
@@ -76,15 +68,6 @@ val prepareLauncherAssets by tasks.registering(Exec::class) {
     }
 }
 
-val prepareDeckAssets by tasks.registering(GeneratedAssets::class) {
-    assetsDirectory.set(layout.buildDirectory.dir("generated/deckAssets"))
-    from(deckDistribution.resolve("assets")) {
-        // Older staging directories can also contain an entire Linux runtime.
-        include(deckAssets)
-    }
-    into(assetsDirectory)
-}
-
 val prepareMobileControlAssets by tasks.registering(GeneratedAssets::class) {
     assetsDirectory.set(layout.buildDirectory.dir("generated/mobileControlAssets"))
     from("../../managed/MobileLauncher.Gameplay/Assets/APK-SPRITES.json") {
@@ -106,6 +89,18 @@ val prepareMobileControlAssets by tasks.registering(GeneratedAssets::class) {
 val preparePatchCatalog by tasks.registering(GeneratedAssets::class) {
     from("../../external/tML-Pocket-Patches") {
         include("Game/manifest.json", "Mods/*/manifest.json")
+        exclude(
+            "Mods/BossCursor/**",
+            "Mods/BossChecklist/**",
+            "Mods/AutoReroll/**",
+            "Mods/CheatSheet/**",
+            "Mods/HEROsMod/**",
+            "Mods/ImproveGame/**",
+            "Mods/TweakItRecipes/**",
+            "Mods/CalamityOverhaul/**",
+            "Mods/Fargowiltas/**",
+            "Mods/FargowiltasSouls/**",
+        )
         into("patches")
     }
     into(assetsDirectory)
@@ -114,7 +109,6 @@ val preparePatchCatalog by tasks.registering(GeneratedAssets::class) {
 
 androidComponents {
     onVariants(selector().all()) { variant ->
-        if (deckPocket) variant.sources.assets?.addGeneratedSourceDirectory(prepareDeckAssets) { it.assetsDirectory }
         variant.sources.assets?.addGeneratedSourceDirectory(preparePatchCatalog) { it.assetsDirectory }
         variant.sources.assets?.addGeneratedSourceDirectory(prepareMobileControlAssets) { it.assetsDirectory }
         if (arm32) variant.sources.assets?.addGeneratedSourceDirectory(prepareDotnet11Runtime) { it.assetsDirectory }
@@ -138,21 +132,6 @@ android {
         applicationId = "app.com.tmlpocket"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val antutuCompat = providers.gradleProperty("antutuCompat").isPresent
-        val localProps = Properties().apply {
-            val file = rootProject.file("local.properties")
-            if (file.isFile) file.inputStream().use { load(it) }
-        }
-        val discordSdk = file("libs/discord_partner_sdk.aar")
-        val discordAppId = (
-            providers.gradleProperty("discordAppId").orNull
-                ?: localProps.getProperty("discord.appId")
-            )?.trim()?.toLongOrNull() ?: 0L
-        val discordLargeImage = (
-            providers.gradleProperty("discordLargeImage").orNull
-                ?: localProps.getProperty("discord.largeImage")
-            )?.trim().orEmpty().ifEmpty {
-                "https://raw.githubusercontent.com/FireworkSky/tML-Pocket-Launcher/main/docs/branding/tml-pocket-launcher/current/pocket-launcher-192.png"
-            }
         if (antutuCompat) applicationId = "com.antutu.ABenchMark"
         else if (inferTester) applicationId = "app.com.tmlpocket.infer"
         manifestPlaceholders["launcherLabel"] = when {
@@ -160,16 +139,7 @@ android {
             inferTester -> "@string/app_name_infer"
             else -> "@string/app_name"
         }
-        buildConfigField("long", "DISCORD_APP_ID", "${if (discordSdk.isFile) discordAppId else 0L}L")
-        buildConfigField(
-            "String",
-            "DISCORD_LARGE_IMAGE",
-            "\"${discordLargeImage.replace("\\", "\\\\").replace("\"", "\\\"")}\""
-        )
-        buildConfigField("boolean", "DECK_POCKET", deckPocket.toString())
-        val fullClient = gradleFlag("deckFullClient") == true
-        buildConfigField("boolean", "DECK_COMPACT_CLIENT", (deckPocket && !fullClient).toString())
-        buildConfigField("boolean", "DECK_RESTORE_CLIENT", fullClient.toString())
+        buildConfigField("boolean", "DECK_POCKET", "false")
         minSdk = if (arm32) 25 else 28
         targetSdk = 37
         versionCode = 1040437
@@ -290,28 +260,12 @@ android {
     sourceSets["main"].resources.srcDir("../../shared/controls")
     if (!arm32) sourceSets["main"].assets.directories.add("src/arm64/assets")
 
-    if (deckPocket) {
-        require(deckAssets.all { deckDistribution.resolve("assets/$it").isFile } &&
-            listOf("libddexec.so", "libvkbridge_server.so", "libvulkan_droidbridge.so").all {
-                deckDistribution.resolve("jniLibs/arm64-v8a/$it").isFile
-            }) {
-            "Run build_deck_bridge.py and prepare_deck_pocket.py before building Deck Pocket."
-        }
-        sourceSets["main"].apply {
-            jniLibs.srcDir(deckDistribution.resolve("jniLibs"))
-        }
-    }
-
     packaging {
         dex {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
         jniLibs {
-            useLegacyPackaging = true
-            if (deckPocket) {
-                keepDebugSymbols += deckDistribution.resolve("jniLibs/arm64-v8a")
-                    .listFiles().orEmpty().map { "**/" + it.name }
-            }
+            useLegacyPackaging = false
         }
         resources {
             excludes += listOf(
@@ -337,15 +291,12 @@ dependencies {
     implementation("androidx.fragment:fragment:1.8.5")
     implementation(libs.activity.compose)
     implementation(libs.material3)
-    implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.documentfile:documentfile:1.0.0")
     implementation(libs.zxing.core)
     implementation(libs.games.frame.pacing)
     implementation(libs.commons.compress)
     implementation(libs.xz)
     implementation("com.google.code.gson:gson:2.11.0")
-    val discordSdk = file("libs/discord_partner_sdk.aar")
-    if (discordSdk.isFile) implementation(files(discordSdk))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20251224")
     androidTestImplementation("androidx.test:core:1.6.1")

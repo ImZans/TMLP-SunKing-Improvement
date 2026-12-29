@@ -24,6 +24,10 @@ private val workshopImages =
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
 
+internal fun clearWorkshopImageCache() {
+    workshopImages.evictAll()
+}
+
 @Composable
 internal fun StoreImage(
     address: String,

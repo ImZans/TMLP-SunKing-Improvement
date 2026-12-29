@@ -15,7 +15,7 @@ internal fun requestRoute(name: String): RequestRoute = when (name) {
     "controls.read", "controls.packs.list", "controls.packs.preview" -> RequestRoute.FILES
     "workshop.checkMods", "logs", "storage",
     "terraria.mobile.inspect", "controls.art",
-    "store.status" -> RequestRoute.DETAILS
+    "plugins.list", "store.status" -> RequestRoute.DETAILS
     "cancel", "renderDiagnostics.arm", "retry" -> RequestRoute.SESSION
     "settings.save", "settings.importPreset", "settings.exportPreset",
     "engineEffects.save", "engineEffects.applyRecommended" -> RequestRoute.SETTINGS
@@ -33,9 +33,9 @@ private val stoppedGameRequests = setOf(
     "backups.list", "backups.restore", "backups.import",
     "backups.export", "backups.exportCurrent", "backups.delete",
     "mods.delete", "textures.manage", "patches.configure",
-    "patches.toggle", "patches.delete", "runtime.download10",
-    "runtime.download11", "controls.save", "controls.packs.save",
-    "controls.packs.apply", "storage.enable", "launch.check", "store.deck.prepare", "store.deck.manage", "store.deck.check",
+    "patches.toggle", "patches.delete", "plugins.toggle", "plugins.setDevMode",
+    "runtime.download10", "runtime.download11", "controls.save", "controls.packs.save",
+    "controls.packs.apply", "storage.enable", "launch.check",
     "terraria.mobile.use", "terraria.mobile.convert", "terraria.select",
     "terraria.uninstall", "translation.prepare", "translation.commit", "translation.export", "translation.remove",
 )

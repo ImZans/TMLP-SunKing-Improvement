@@ -83,7 +83,7 @@
 +	);
 +	if (!original) return 0;
 +
-+	for (int i = 0; i < 8 && renderer->astcGetError() != 0; ++i) {}
++	/* Avoid multi-call glGetError drain stalls on mobile GLES drivers. */
 +	renderer->glCompressedTexImage2D(GL_TEXTURE_2D, 0, TML_GL_COMPRESSED_RGBA_ASTC_6x6,
 +		texture->twod.width, texture->twod.height, 0, (GLsizei) blockSize, blocks);
 +	TmlAstc_FreeBlocks(blocks);
@@ -116,7 +116,7 @@
 +			return 0;
 +		}
 +	}
-+	for (int i = 0; i < 8 && renderer->astcGetError() != 0; ++i) {}
++	/* Avoid multi-call glGetError drain stalls on mobile GLES drivers. */
 +	renderer->glTexImage2D(GL_TEXTURE_2D, 0, XNAToGL_TextureInternalFormat[FNA3D_SURFACEFORMAT_COLOR],
 +		width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, completeReplacement ? completeReplacement : original);
 +	SDL_free(original);

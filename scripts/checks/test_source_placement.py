@@ -65,12 +65,16 @@ class SourcePlacementTest(unittest.TestCase):
 
     def test_shared_code_and_runtime_do_not_import_the_launcher(self):
         for folder in ("core/config", "core/runtime", "core/platform", "feature/stores",
-                       "feature/settings", "feature/renderers", "feature/game"):
+                       "feature/settings", "feature/renderers", "feature/plugins", "feature/game"):
             with self.subTest(folder=folder):
                 self.assertTrue(self.errors(folder + "/NewFile.kt",
                                             "import app.com.tmlpocket.feature.launcher.ui.MainActivity"))
         self.assertTrue(self.errors("core/localization/Strings.kt",
                                     "import app.com.tmlpocket.feature.mods.ModRepository"))
+        self.assertFalse(self.errors("feature/plugins/PluginRepository.kt",
+                                     "import app.com.tmlpocket.feature.patches.PatchRepository"))
+        self.assertFalse(self.errors("feature/plugins/PluginDescriptorTest.kt",
+                                     "import org.junit.Test", "test"))
         self.assertFalse(self.errors("core/runtime/Resolve.kt", "import app.com.tmlpocket.core.config.DotnetRuntime"))
         self.assertFalse(self.errors("feature/settings/Alias.kt",
                                      'val alias = "app.com.tmlpocket.feature.launcher.ui.MainActivity"'))

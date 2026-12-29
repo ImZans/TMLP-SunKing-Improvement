@@ -24,7 +24,8 @@ android/                         Android Gradle project
       feature/releases/          Official release metadata and downloads
       feature/mods/              TMOD metadata, enabled.json, packs and public Workshop
       feature/patches/           Built-in adapter catalog and declarative launch patches
-      feature/stores/            Store runtime, Keystore tokens and official GOG login
+      feature/plugins/           SunKing first-party companion APK and gameplay plugin registry
+      feature/stores/            Store runtime, save worker coordination and public Workshop
       feature/game/              SDL activity and startup presentation
       core/config/               Runtime choices and performance policy
       core/localization/         Translation resolution

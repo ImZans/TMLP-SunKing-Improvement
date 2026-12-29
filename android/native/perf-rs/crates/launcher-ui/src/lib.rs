@@ -378,14 +378,15 @@ mod tests {
     #[test]
     fn idle_redraw_pauses_when_static_and_wakes_on_animation() {
         let mut engine = RustUiEngine::new(3.0);
-        // Default Liquid skin with motion enabled keeps redrawing for flowing orbs.
+        // Idle launcher settles to 0 VSync frames even when motion is enabled.
         engine.controller.state.skin = state::Skin::Liquid;
         engine.controller.state.motion = true;
         engine.controller.state.flow_speed = 100;
         engine.controller.state.flow_fade = 0;
-        assert!(engine.controller.needs_continuous_redraw());
+        engine.controller.step_animations(0.016);
+        assert!(!engine.controller.needs_continuous_redraw());
 
-        // Static skin (or motion disabled) settles to idle -> 0 VSync frames.
+        // Static skin (or motion disabled) stays idle -> 0 VSync frames.
         engine.controller.state.skin = state::Skin::Tml;
         engine.controller.state.motion = false;
         engine.controller.step_animations(0.016);

@@ -21,10 +21,10 @@ internal sealed class AndroidLogTextWriter(int priority) : TextWriter
 
     public override void Write(string? value)
     {
-        if (value is null) return;
+        if (string.IsNullOrEmpty(value)) return;
         lock (_sync)
         {
-            foreach (var character in value) Append(character);
+            WriteSpan(value.AsSpan());
         }
     }
 
@@ -32,7 +32,7 @@ internal sealed class AndroidLogTextWriter(int priority) : TextWriter
     {
         lock (_sync)
         {
-            Write(value);
+            if (!string.IsNullOrEmpty(value)) WriteSpan(value.AsSpan());
             Emit();
         }
     }
@@ -42,6 +42,36 @@ internal sealed class AndroidLogTextWriter(int priority) : TextWriter
         lock (_sync)
         {
             Emit();
+        }
+    }
+
+    private void WriteSpan(ReadOnlySpan<char> span)
+    {
+        while (!span.IsEmpty)
+        {
+            int special = span.IndexOfAny('\n', '\0');
+            var chunk = special >= 0 ? span[..special] : span;
+            while (!chunk.IsEmpty)
+            {
+                int remaining = 1000 - _line.Length;
+                if (remaining <= 0)
+                {
+                    Emit();
+                    remaining = 1000;
+                }
+                int take = Math.Min(chunk.Length, remaining);
+                if (take < chunk.Length && char.IsHighSurrogate(chunk[take - 1]))
+                {
+                    take = Math.Max(1, take - 1);
+                }
+                _line.Append(chunk[..take]);
+                chunk = chunk[take..];
+                if (_line.Length >= 1000) Emit();
+            }
+            if (special < 0) break;
+            if (span[special] == '\n') Emit();
+            else Append('\0');
+            span = span[(special + 1)..];
         }
     }
 

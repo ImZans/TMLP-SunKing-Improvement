@@ -232,11 +232,19 @@ public class AndroidPlatformServiceProxy : DispatchProxy, IDisposable
         return null;
     }
 
+    private Type? _cachedEmptyEventType;
+    private object? _cachedEmptyEvent;
+
     private bool TryDequeuePlatformEvent(object?[] args, Type eventType)
     {
         if (!_platformEvents.TryDequeue(out var inputEvent))
         {
-            args[0] = Activator.CreateInstance(eventType);
+            if (_cachedEmptyEventType != eventType)
+            {
+                _cachedEmptyEvent = Activator.CreateInstance(eventType);
+                _cachedEmptyEventType = eventType;
+            }
+            args[0] = _cachedEmptyEvent;
             return false;
         }
 
@@ -274,9 +282,10 @@ public class AndroidPlatformServiceProxy : DispatchProxy, IDisposable
             int retryMs = 0;
             while (!cancellationToken.IsCancellationRequested)
             {
+                bool hadEvents = false;
                 try
                 {
-                    PumpOnce(bridge, cancellationToken);
+                    hadEvents = PumpOnce(bridge, cancellationToken);
                     retryMs = 0;
                 }
                 catch (Exception error) when (!cancellationToken.IsCancellationRequested)
@@ -289,17 +298,20 @@ public class AndroidPlatformServiceProxy : DispatchProxy, IDisposable
                     retryMs = retryMs == 0 ? 32 : Math.Min(1000, retryMs * 2);
                 }
 
-                await Task.Delay(retryMs == 0 ? 8 : retryMs, cancellationToken).ConfigureAwait(false);
+                int delayMs = retryMs != 0 ? retryMs : (hadEvents ? 8 : 16);
+                await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
             }
         }, cancellationToken);
     }
 
-    private void PumpOnce(IAndroidBridge bridge, CancellationToken cancellationToken)
+    private bool PumpOnce(IAndroidBridge bridge, CancellationToken cancellationToken)
     {
-        bridge.PumpEvents();
+        // bridge.Events pumps native events internally; avoid pumping twice per iteration.
         var events = bridge.Events;
+        bool hadEvents = false;
         while (!cancellationToken.IsCancellationRequested && events.TryDequeue(out var inputEvent))
         {
+            hadEvents = true;
             if (inputEvent.Kind is AndroidInputEventKind.ImeCommit
                 or AndroidInputEventKind.ImeComposition
                 or AndroidInputEventKind.ImeVisibility)
@@ -314,5 +326,6 @@ public class AndroidPlatformServiceProxy : DispatchProxy, IDisposable
                 _imeEvents.Enqueue(inputEvent with { Kind = AndroidInputEventKind.ImeCommit });
             }
         }
+        return hadEvents;
     }
 }

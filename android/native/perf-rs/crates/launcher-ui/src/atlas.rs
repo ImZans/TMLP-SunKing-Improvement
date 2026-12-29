@@ -1,7 +1,7 @@
 //! GPU texture caches:
 //! 1. Static icon / image RGBA8 texture store (uploaded once from Android resources)
 //! 2. Dynamic RGBA8 thumbnail cache (`HashMap<u64, IconTex>`) for mod icons, save previews & resource packs
-//! 3. Shelf-packed 4096x4096 (clamped to GL_MAX_TEXTURE_SIZE) R8 GPU text atlas fed on-demand by Android `StaticLayout`
+//! 3. Shelf-packed 2048x2048 (clamped to GL_MAX_TEXTURE_SIZE) R8 GPU text atlas fed on-demand by Android `StaticLayout`
 
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use crate::ffi_gl::*;
 use crate::state::icon_id;
 
-pub const DEFAULT_TEXT_ATLAS_SIZE: i32 = 4096;
+pub const DEFAULT_TEXT_ATLAS_SIZE: i32 = 2048;
 const MAX_DYNAMIC_THUMBS: usize = 160;
 pub const MAP_TEXTURE: u64 = 0x574d_5031_0000_0000;
 pub const MAP_BLOCK: u32 = 512;
@@ -130,7 +130,11 @@ impl TextureAtlas {
         }
         let mut max_tex: GLint = 0;
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &mut max_tex);
-        self.atlas_size = if max_tex >= 4096 { 4096 } else { 2048 };
+        self.atlas_size = if max_tex > 0 {
+            max_tex.min(DEFAULT_TEXT_ATLAS_SIZE)
+        } else {
+            DEFAULT_TEXT_ATLAS_SIZE
+        };
 
         let mut tex = 0u32;
         glGenTextures(1, &mut tex);

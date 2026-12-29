@@ -251,6 +251,16 @@ pub fn compute_clean_swap_interval_ns(
     desired_ns
 }
 
+pub fn effective_target_fps_with_cap(requested_fps: i32, env_cap: Option<&str>) -> i32 {
+    let base = clamp_target_fps(requested_fps);
+    if let Some(cap) = env_cap.and_then(|s| s.trim().parse::<i32>().ok()) {
+        if (30..60).contains(&cap) {
+            return base.min(cap);
+        }
+    }
+    base
+}
+
 fn is_enabled_by_env() -> bool {
     let frame_cap = env::var("TML_GAME_FRAME_RATE_CAP").ok();
     let swappy_env = env::var("TML_PERF_SWAPPY").ok();
@@ -494,7 +504,8 @@ static GL_WINDOW_FAST: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 
 #[no_mangle]
 pub extern "C" fn rs_perf_swappy_set_target_fps(fps: i32) {
-    let clamped = clamp_target_fps(fps);
+    let env_cap = env::var("TML_GAME_FRAME_RATE_CAP").ok();
+    let clamped = effective_target_fps_with_cap(fps, env_cap.as_deref());
     let previous = TARGET_FPS.swap(clamped, Ordering::AcqRel);
     if previous != clamped {
         VK_INTERVAL_DIRTY.store(true, Ordering::Release);
@@ -660,9 +671,10 @@ pub extern "C" fn tml_swappy_vk_init_swapchain(
         return 0;
     }
 
+    let vk_target_fps = TARGET_FPS.load(Ordering::Acquire);
     unsafe {
         SwappyVk_setAutoSwapInterval(false);
-        SwappyVk_setAutoPipelineMode(true);
+        SwappyVk_setAutoPipelineMode(should_enable_gl_auto_pipeline_mode(vk_target_fps));
         SwappyVk_setMaxAutoSwapIntervalNS(SWAPPY_MAX_AUTO_SWAP_INTERVAL_NS);
         if !native_window.is_null() {
             SwappyVk_setWindow(device, swapchain_raw, native_window);
@@ -966,6 +978,16 @@ mod tests {
         assert!(!should_enable_gl_auto_pipeline_mode(90));
         assert!(!should_enable_gl_auto_pipeline_mode(120));
         assert!(!should_enable_gl_auto_pipeline_mode(240));
+    }
+
+    #[test]
+    fn honors_low_fps_env_caps_without_raising_high_targets() {
+        assert_eq!(effective_target_fps_with_cap(60, Some("30")), 30);
+        assert_eq!(effective_target_fps_with_cap(60, Some("45")), 45);
+        assert_eq!(effective_target_fps_with_cap(60, Some("60")), 60);
+        assert_eq!(effective_target_fps_with_cap(120, Some("120")), 120);
+        assert_eq!(effective_target_fps_with_cap(60, Some("0")), 60);
+        assert_eq!(effective_target_fps_with_cap(60, None), 60);
     }
 
     #[test]

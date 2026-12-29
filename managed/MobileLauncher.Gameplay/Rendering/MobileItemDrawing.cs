@@ -162,9 +162,11 @@ internal readonly struct MobileItemDrawing : IDisposable
 		device.Textures[2] = tex2;
 		device.Textures[3] = tex3;
 		// Custom item shaders can leave SpriteBatchFastPathPatch's cached effect/transform stale.
-		(AppContext.GetData("MobileLauncher.InvalidateSpriteBatchCache") as Action)?.Invoke();
+		(invalidateSpriteBatchCache ??= AppContext.GetData("MobileLauncher.InvalidateSpriteBatchCache") as Action)?.Invoke();
 		batch.Begin(sort, blend, sampler, depth, rasterizer, effect, transform);
 	}
+
+	private static Action invalidateSpriteBatchCache;
 
 	internal static void RestartWithTransform(SpriteBatch batch, Matrix matrix, RasterizerState rasterOverride = null, Rectangle? clip = null)
 	{

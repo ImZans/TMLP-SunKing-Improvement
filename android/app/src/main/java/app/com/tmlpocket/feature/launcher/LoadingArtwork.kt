@@ -455,10 +455,8 @@ internal object LoadingArtwork {
             "tml" -> R.drawable.loading_scene_tml
             "default" -> R.drawable.loading_scene_glass
             else -> R.drawable.loading_scene_liquid
-        } else when (theme) {
-            "tml" -> R.raw.loading_dance_tml
-            "default" -> R.raw.loading_dance_glass
-            else -> R.raw.loading_anime_dance
+        } else {
+            R.drawable.launcher_pocket_launcher
         }
         if (file != null) {
             try {
@@ -475,11 +473,10 @@ internal object LoadingArtwork {
                 // An unreadable override falls back to the active theme.
             }
         }
-        if (background) return ImageView(context).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+        return ImageView(context).apply {
+            scaleType = if (background) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
             setImageResource(resource)
         }
-        return image(context, null, resource, motion, false)
     }
 
     private fun rasterOrSpritesheet(context: Context, file: File, motion: Boolean, cover: Boolean, fill: Boolean = false): View {

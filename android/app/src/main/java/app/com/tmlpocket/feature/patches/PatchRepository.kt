@@ -16,21 +16,14 @@ class PatchRepository(private val context: android.content.Context) {
     private val builtinSettings get() = File(instanceDirectory, ".builtin-settings")
 
     private val builtins by lazy {
-        val files = listOf("patches/Game/manifest.json") + context.assets.list("patches/Mods").orEmpty().sorted().map { "patches/Mods/$it/manifest.json" }
+        val files = listOf("patches/Game/manifest.json") +
+            context.assets.list("patches/Mods").orEmpty()
+                .filterNot { it in RETIRED_MOD_PATCHES }
+                .sorted()
+                .map { "patches/Mods/$it/manifest.json" }
         files.flatMap { file ->
             val entries = context.assets.open(file).bufferedReader().use { JSONArray(it.readText()) }
             List(entries.length()) { entries.getJSONObject(it) }
-        } + context.assets.list("patches/BossEffects").orEmpty().sorted().map { folder ->
-            val assets = "patches/BossEffects/$folder"
-            val pack = context.assets.open("$assets/manifest.json").bufferedReader().use { JSONObject(it.readText()) }
-            val feature = pack.getJSONArray("patches").getJSONObject(0)
-            val versions = feature.getJSONArray("targetModVersions")
-            val packageId = pack.getString("id")
-            pack.put("id", "$packageId." + feature.getString("id"))
-                .put("required", false).put("defaultEnabled", false)
-                .put("settings", feature.getJSONArray("settings")).put("entryPoint", feature.getString("entryPoint"))
-                .put("targetModVersions", versions).put("targetModVersion", versions.strings().joinToString(" / "))
-                .put("assetDirectory", assets).put("importId", "code:$packageId:" + feature.getString("id"))
         }
     }
 
@@ -45,7 +38,8 @@ class PatchRepository(private val context: android.content.Context) {
 
     fun disabledGameplaySystems(): List<String> {
         val state = builtinState()
-        return builtins.filter { it.has("gameplaySystem") && !enabled(it, state) }.map { it.getString("gameplaySystem") }
+        val fromManifests = builtins.filter { it.has("gameplaySystem") && !enabled(it, state) }.map { it.getString("gameplaySystem") }
+        return (fromManifests + DEFAULT_DISABLED_GAMEPLAY_SYSTEMS).distinct()
     }
 
     private fun enabled(patch: JSONObject, state: JSONObject): Boolean =
@@ -260,6 +254,23 @@ class PatchRepository(private val context: android.content.Context) {
     }
 
     companion object {
+        private val RETIRED_MOD_PATCHES = setOf(
+            "BossCursor",
+            "BossChecklist",
+            "AutoReroll",
+            "CheatSheet",
+            "HEROsMod",
+            "ImproveGame",
+            "TweakItRecipes",
+            "CalamityOverhaul",
+            "Fargowiltas",
+            "FargowiltasSouls",
+        )
+        private val DEFAULT_DISABLED_GAMEPLAY_SYSTEMS = listOf(
+            "MobileJoystick.MobileBossBarSystem",
+            "MobileJoystick.MobileReticleHitFeedback",
+        )
+
         fun matchesMod(patch: JSONObject, mods: JSONArray): Boolean = (0 until mods.length()).any { index ->
             val mod = mods.getJSONObject(index)
             val version = patch.optString("targetModVersion")

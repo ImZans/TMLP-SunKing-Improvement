@@ -386,7 +386,7 @@ internal static partial class InputDeviceHud
 
 	private static void DrawHeader(SpriteBatch batch, Rectangle panel, PanelPalette palette, InputPanelColor color, float opacity)
 	{
-		if (color != InputPanelColor.Rgb) for (int i = -1; i <= 1; i++)
+		for (int i = -1; i <= 1; i++)
 			batch.Draw(TextureAssets.MagicPixel.Value, GripLine(panel, i), palette.Ink * (.6f * opacity));
 		Label(batch, Close(panel), "×", (color == InputPanelColor.Transparent ? palette.Ink : palette.Accent) * opacity,
 			outline: color == InputPanelColor.Transparent);
@@ -406,7 +406,6 @@ internal static partial class InputDeviceHud
 			bool held = keyboard.IsKeyDown(cap.Key);
 			DrawPanelKeycap(batch, box, (held ? palette.Accent : face) * opacity, transparent, pressed: held);
 		}
-		if (color == InputPanelColor.Rgb) DrawRgb(batch, panel, keyboard: true, opacity: opacity);
 		foreach (var (cap, box) in caps)
 			Label(batch, box, cap.Label, (keyboard.IsKeyDown(cap.Key) ? palette.PressedInk : palette.Ink) * opacity, outline: transparent);
 	}
@@ -437,8 +436,7 @@ internal static partial class InputDeviceHud
 		bool wheelActive = flash || state.MiddleButton == ButtonState.Pressed;
 		var wheel = Wheel(box);
 		DrawPanelKeycap(batch, wheel, (wheelActive ? palette.Accent : palette.Home) * opacity, transparent, round: true, pressed: wheelActive);
-		if (color == InputPanelColor.Rgb) DrawRgb(batch, box, keyboard: false, opacity: opacity);
-		else for (int i = 0; i < 3; i++) batch.Draw(TextureAssets.MagicPixel.Value, PadLine(box, i), palette.Ink * (.42f * opacity));
+		for (int i = 0; i < 3; i++) batch.Draw(TextureAssets.MagicPixel.Value, PadLine(box, i), palette.Ink * (.42f * opacity));
 		Label(batch, left, "L", (leftDown ? palette.PressedInk : palette.Ink) * opacity, .43f, transparent);
 		Label(batch, right, "R", (rightDown ? palette.PressedInk : palette.Ink) * opacity, .43f, transparent);
 		Label(batch, wheel, flash ? (wheelDirection > 0 ? "↑" : "↓") : "≡", (wheelActive ? palette.PressedInk : palette.Ink) * opacity, outline: transparent);

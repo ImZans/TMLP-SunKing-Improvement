@@ -434,7 +434,6 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         AndroidBridge.setAdpfEnabled(preferences.optBoolean("adpfEnabled", true))
         getSystemService(InputManager::class.java).registerInputDeviceListener(this, null)
         AndroidBridge.setStartupLoading(true)
-        DiscordPresence.start(this, intent.getStringExtra("tmlVersion"))
         val filter = IntentFilter(EDITOR_REJOIN)
         if (Build.VERSION.SDK_INT >= 33)
             registerReceiver(editorRejoin, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -963,7 +962,6 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
             AndroidBridge.postLifecycle(true)
         }
         app.com.tmlpocket.feature.renderers.TurnipDriver.onActivityPaused()
-        DiscordPresence.hide()
         sdlOnPause()
     }
 
@@ -979,7 +977,6 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
             AndroidBridge.onActivityResumed(this)
             AndroidBridge.postLifecycle(false)
         }
-        DiscordPresence.show()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -1013,7 +1010,16 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
             val frameCap = cachedGameFrameRateCap ?: LauncherSettings(this).read().optInt("gameFrameRateCap", 60).also {
                 cachedGameFrameRateCap = it
             }
-            val preferredRate = selectPreferredRefreshRate(sameResolution.map { it.refreshRate }, frameCap) ?: return
+            val memInfo = android.app.ActivityManager.MemoryInfo()
+            runCatching { getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(memInfo) }
+            val lowEndTier = app.com.tmlpocket.core.config.EngineEffectsConfig.recommendTier(
+                soc = app.com.tmlpocket.core.config.EngineEffectsConfig.currentSocName(),
+                gpu = app.com.tmlpocket.core.config.EngineEffectsConfig.readCachedGpuRenderer(this),
+                cpuCores = Runtime.getRuntime().availableProcessors(),
+                totalRamMiB = memInfo.totalMem.coerceAtLeast(0L) / (1024L * 1024L),
+                is64Bit = Process.is64Bit(),
+            ) == "low"
+            val preferredRate = selectPreferredRefreshRate(sameResolution.map { it.refreshRate }, frameCap, lowEndTier) ?: return
             val best = sameResolution.minByOrNull { kotlin.math.abs(it.refreshRate - preferredRate) } ?: return
             val params = window.attributes
             if (params.preferredDisplayModeId != best.modeId || params.preferredRefreshRate != best.refreshRate) {
@@ -1030,7 +1036,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
                 surface.setFrameRate(best.refreshRate, compatibility, android.view.Surface.CHANGE_FRAME_RATE_ALWAYS)
             else if (surface.isValid && Build.VERSION.SDK_INT >= 30)
                 surface.setFrameRate(best.refreshRate, compatibility)
-            Log.i(TAG, "Game display requested=${best.refreshRate} Hz (cap=$frameCap, hyperOs=${GameRuntime.isHyperOs()}) observed=${display.refreshRate} Hz")
+            Log.i(TAG, "Game display requested=${best.refreshRate} Hz (cap=$frameCap, lowEnd=$lowEndTier, hyperOs=${GameRuntime.isHyperOs()}) observed=${display.refreshRate} Hz")
         }.onFailure { Log.w(TAG, "Game refresh rate request failed", it) }
     }
 
@@ -1203,9 +1209,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         app.com.tmlpocket.feature.renderers.TurnipDriver.onActivityDestroyed()
         sdlOnDestroy()
         // CoreCLR and SDL cannot be initialized twice in this process.
-        DiscordPresence.stop {
-            Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 100)
-        }
+        Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 100)
     }
 
     private fun ensureOverlay(): GameOverlay =
@@ -1458,11 +1462,16 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
 
         /**
          * Selects the display refresh rate when `highRefreshRate=true`.
-         * For `frameCap == 60`, prefer an exact >=2x integer harmonic (e.g. 120 Hz) before 60 Hz so
-         * minor 17 ms frames slip to 25 ms instead of 33.3 ms (30 FPS cliff), while still falling
-         * back to 60 Hz on 90 Hz panels to avoid 90/60 judder.
+         * On mid/high tiers with `frameCap == 60`, prefer an exact >=2x integer harmonic (e.g. 120 Hz)
+         * before 60 Hz so minor 17 ms frames slip to 25 ms instead of 33.3 ms (30 FPS cliff).
+         * On low-end tiers or lower caps (30/45 FPS), prefer exact refresh rate (or minimal harmonic
+         * such as 60 Hz for 30 FPS / 90 Hz for 45 FPS) to cut SurfaceFlinger load and heat.
          */
-        internal fun selectPreferredRefreshRate(rates: List<Float>, frameCap: Int): Float? {
+        internal fun selectPreferredRefreshRate(
+            rates: List<Float>,
+            frameCap: Int,
+            lowEndTier: Boolean = false,
+        ): Float? {
             if (rates.isEmpty()) return null
             if (frameCap <= 0) return rates.maxOrNull()
             val targetHz = frameCap.toFloat()
@@ -1472,10 +1481,10 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
                 val ratio = it / targetHz
                 ratio >= 1.9f && kotlin.math.abs(ratio - ratio.roundToInt()) <= 0.05f
             }.minByOrNull { it }
-            return if (frameCap == 60) {
+            return if (frameCap == 60 && !lowEndTier) {
                 harmonic ?: exact ?: rates.maxOrNull()
             } else {
-                exact ?: harmonic ?: rates.maxOrNull()
+                exact ?: harmonic ?: rates.minByOrNull { kotlin.math.abs(it - targetHz) }
             }
         }
     }

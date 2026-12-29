@@ -12,9 +12,11 @@
         </intent>
         <package android:name="com.and.games505.TerrariaPaid" />
         <package android:name="jp.co.spikechunsoft.android.terrariajp" />
-        <package android:name="com.discord" />
         <intent>
             <action android:name="dev.tml.mobilelauncher.action.RENDERER_PLUGIN" />
+        </intent>
+        <intent>
+            <action android:name="dev.sunking.tmlp.action.FEATURE_PLUGIN" />
         </intent>
     </queries>
     <permission android:name="${applicationId}.permission.GAME_SESSION" android:protectionLevel="signature" />
@@ -81,26 +83,6 @@
             android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
             <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
         </provider>
-        <service android:name=".feature.stores.deck.DeckOnlineService"
-            android:process=":deck" android:exported="false" />
-        <activity android:name=".feature.stores.deck.DeckManagerActivity"
-            android:exported="false" android:screenOrientation="sensorLandscape"
-            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
-        <activity android:name=".feature.stores.deck.DeckActivity"
-            android:process=":deck" android:exported="false" android:screenOrientation="sensorLandscape"
-            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"
-            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
-        <activity android:name="app.com.tmlpocket.feature.stores.GogLoginActivity"
-            android:exported="false" android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar"
-            android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode" />
-        <activity android:name="dev.tmod.studio.StudioActivity" android:exported="false"
-            android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
-        <service android:name="dev.tmod.studio.StudioAnalysisService" android:exported="false" android:process=":studioanalysis" />
-        <service android:name="dev.tmod.studio.ModBuildService" android:exported="false"
-            android:process=":modbuild" />
         <activity
             android:name="app.com.tmlpocket.feature.game.ControlPropertiesActivity"
             android:exported="false"
@@ -160,7 +142,5 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity android:name="com.discord.socialsdk.AuthenticationActivity" tools:node="remove" />
-        <service android:name="com.discord.socialsdk.ForegroundService" tools:node="remove" />
     </application>
 </manifest>

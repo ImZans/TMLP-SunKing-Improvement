@@ -70,7 +70,6 @@ public partial class MobileJoystickSystem : MobileSystem
 		if (!Main.dedServ) On_Main.HoverOverNPCs -= MobileWorldInteraction.HoverOverNpcs;
 		MobileWorldInteraction.Reset();
 		MobileJoystickInput.Reset();
-		InputDeviceHud.UnloadRgb();
 		MobileFlameCross.Unload();
 		NativeControlTheme.Unload();
 		UiTextureAssets.Unload();
@@ -83,7 +82,7 @@ public partial class MobileJoystickSystem : MobileSystem
 		if (!Main.dedServ) DefaultControlTextures.Load();
 	}
 
-	public override void OnWorldUnload() { drawnRadials.Clear(); expandedMenus.Clear(); RadialMotion.Clear(); MobileJoystickInput.Reset(); MobileTouchInput.Reset(); MobileInteractionHighlight.Clear(); }
+	public override void OnWorldUnload() { drawnRadials.Clear(); expandedMenus.Clear(); RadialMotion.Clear(); MobileJoystickInput.Reset(); MobileTouchInput.Reset(); }
 
 	public override void PostUpdateInput()
 	{

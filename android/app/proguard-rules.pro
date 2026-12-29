@@ -22,7 +22,6 @@
 # App JNI bridges & native progress callback
 -keep class app.com.tmlpocket.core.platform.AndroidBridge { *; }
 -keep class app.com.tmlpocket.core.platform.NativeCoreClr { *; }
--keep class app.com.tmlpocket.feature.game.DiscordPresence { *; }
 -keep class app.com.tmlpocket.feature.game.InlineControlName { *; }
 -keep class app.com.tmlpocket.feature.installation.MobileTerrariaConverter { *; }
 -keep class app.com.tmlpocket.feature.launcher.ui.RustUiBridge { *; }
@@ -31,11 +30,6 @@
     boolean update(java.lang.String, int, int);
 }
 
-# Optional Discord Social SDK & ReLinker reflection
--keep class com.discord.socialsdk.** { *; }
--dontwarn com.discord.socialsdk.**
--dontwarn com.getkeepsafe.relinker.**
-
 # Optional codecs referenced dynamically by Apache Commons Compress
 -dontwarn org.apache.commons.compress.**
 -dontwarn org.tukaani.xz.**
@@ -43,6 +37,3 @@
 -dontwarn org.brotli.dec.**
 -dontwarn org.objectweb.asm.**
 -dontwarn javax.naming.**
-
-# Native Wayland callbacks use their original binary names.
--keep class com.droiddeck.launcher.wayland.WaylandCompositor { *; }

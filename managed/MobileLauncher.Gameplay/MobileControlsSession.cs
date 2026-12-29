@@ -34,8 +34,6 @@ public sealed class MobileControlsSession : IDisposable
     private delegate void LoadHook(LoadContent next, CancellationToken cancellation);
     private delegate bool UnloadMods();
     private delegate bool UnloadHook(UnloadMods next);
-    private delegate bool DrawNpc(NPC npc, SpriteBatch batch, Vector2 screenPosition, Color color);
-    private delegate bool DrawNpcHook(DrawNpc next, NPC npc, SpriteBatch batch, Vector2 screenPosition, Color color);
     private static MobileControlsSession current;
     private readonly Dictionary<Type, MobileSystem> instances = new();
     private readonly List<MobileSystem> loaded = new();
@@ -113,7 +111,6 @@ public sealed class MobileControlsSession : IDisposable
         Hook(typeof(SystemLoader), "OnWorldLoad", (Action<Action>)WorldLoaded);
         Hook(typeof(SystemLoader), "OnWorldUnload", (Action<Action>)WorldUnloading);
         Hook(typeof(PlayerLoader), "SetControls", (Action<Action<Player>, Player>)SetControls, typeof(Player));
-        Hook(typeof(NPCLoader), "PreDraw", (DrawNpcHook)PreDraw, typeof(NPC), typeof(SpriteBatch), typeof(Vector2), typeof(Color));
     }
 
     private void Hook(Type owner, string name, Delegate handler, params Type[] parameters)
@@ -135,6 +132,11 @@ public sealed class MobileControlsSession : IDisposable
             {
                 var disabled = (Environment.GetEnvironmentVariable("TML_DISABLED_GAMEPLAY_SYSTEMS") ?? "")
                     .Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+                if (Environment.GetEnvironmentVariable("TML_ENABLE_COSMETIC_GAMEPLAY") != "1")
+                {
+                    disabled.Add("MobileJoystick.MobileBossBarSystem");
+                    disabled.Add("MobileJoystick.MobileReticleHitFeedback");
+                }
                 var types = typeof(MobileSystem).Assembly.GetTypes().Where(type => !type.IsAbstract && type.IsSubclassOf(typeof(MobileSystem)) && !disabled.Contains(type.FullName))
                     .OrderBy(type => type == typeof(MobileJoystickSystem) ? 0 : type == typeof(MobileMenuSystem) ? 2 : 1)
                     .ThenBy(type => type.Name, StringComparer.Ordinal);
@@ -149,7 +151,6 @@ public sealed class MobileControlsSession : IDisposable
                 }
                 foreach (var system in loaded) system.PostSetupContent();
                 foreach (var system in loaded) system.PostAddRecipes();
-                if (MobileJoystickConfig.Instance?.EnableMobileControls == true) MobileInteractionHighlight.PrepareEffect();
                 ready = true;
                 Console.WriteLine($"[MobileControls] Embedded patch active ({loaded.Count} systems).");
             }
@@ -221,7 +222,11 @@ public sealed class MobileControlsSession : IDisposable
     private void WorldLoaded(Action next)
     {
         next();
-        if (ready) inventoryWorldActive = true;
+        if (ready)
+        {
+            inventoryWorldActive = true;
+            SetAstcGameplayCacheOnly(true);
+        }
     }
 
     private void WorldUnloading(Action next)
@@ -233,7 +238,14 @@ public sealed class MobileControlsSession : IDisposable
     private void ClearInventoryState()
     {
         inventoryWorldActive = false;
+        SetAstcGameplayCacheOnly(false);
         PublishInventoryOpen(false);
+    }
+
+    private static void SetAstcGameplayCacheOnly(bool active)
+    {
+        if (Environment.GetEnvironmentVariable("TML_TEXTURE_MEMORY_SAVING") == "1")
+            Environment.SetEnvironmentVariable("TML_ASTC_GAMEPLAY_CACHE_ONLY", active ? "1" : "0");
     }
 
     private void PublishInventoryOpen(bool open)
@@ -258,9 +270,6 @@ public sealed class MobileControlsSession : IDisposable
         next(player);
         if (ready) MobileJoystickPlayer.SetControls(player);
     }
-
-    private bool PreDraw(DrawNpc next, NPC npc, SpriteBatch batch, Vector2 screenPosition, Color color) =>
-        next(npc, batch, screenPosition, color) && (!ready || MobileInteractionHighlight.PreDraw(npc, batch, screenPosition, color));
 
     private static void OnGameThread(Action action)
     {
@@ -288,7 +297,6 @@ public sealed class MobileControlsSession : IDisposable
         loaded.Clear();
         instances.Clear();
         ExternalUiLayoutRegistry.Clear();
-        MobileInteractionHighlight.Unload();
     }
 
     private void Stop()
