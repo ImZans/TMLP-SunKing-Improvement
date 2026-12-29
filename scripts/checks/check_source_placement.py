@@ -31,7 +31,7 @@ EXISTING_PAIRS = {
 SHARED = ("core/config", "core/localization", "core/ui")
 MODULES = {
     "core": {"config", "localization", "platform", "runtime", "ui"},
-    "feature": {"files", "game", "installation", "launcher", "mods", "patches", "releases",
+    "feature": {"files", "game", "installation", "launcher", "mods", "patches", "plugins", "releases",
                 "renderers", "settings", "stores"},
 }
 OWNER = {
